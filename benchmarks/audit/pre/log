@@ -1,0 +1,38 @@
+System dependencies (debian), install manually if missing: apt install build-essential libgtk-4-dev libsqlite3-dev pkg-config
+/home/agent/.cargo/bin/cargo
+/home/agent/.cargo/bin/rustc
+rustc 1.100.1 (20ddd0171 2026-11-25)
+    Finished `release` profile [optimized] target(s) in 0.03s
+    Finished `release` profile [optimized] target(s) in 0.05s
+/workspace/NoType/target/release/vektortype
+    Finished `release` profile [optimized] target(s) in 0.07s
+metric,p50,p95,p99
+corpus_open_ms,0.01032,0.01143,0.04431
+word_selection_us,139.52800,271.68700,451.77300
+sequence_selection_ms,2.23083,2.96473,5.59791
+learner_update_us,0.20600,0.21200,0.27400
+typing_state_update_us,0.36700,0.48300,1.91700
+sqlite_batch_insert_ms,0.24673,0.61474,4.54494
+db_open_and_load_10000_ms,0.32416,0.69984,0.83127
+db_open_and_load_100000_ms,0.26385,0.79243,1.03497
+db_open_and_load_1000000_ms,0.32815,0.83306,1.58434
+db_open_and_load_10000000_ms,0.24823,0.97374,1.38788
+binary_size_mib,1.22931,,
+idle_cpu_percent,0.000,0.000,0.000
+key_event_handler_p50_us,0.1870,0.2350,0.2350
+key_event_handler_p95_us,0.9230,1.1890,1.1890
+key_event_handler_p99_us,8.2060,49.1710,49.1710
+pss_mib,28.849,29.360,29.360
+rss_mib,30.816,31.332,31.332
+startup_to_first_draw_ms,74.4004,89.3689,89.3689
+startup_to_input_ready_ms,68.9143,83.7667,83.7667
+startup_to_window_ms,37.8954,49.1396,49.1396
+   Compiling vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core)
+    Finished `bench` profile [optimized] target(s) in 11.51s
+     Running benches/selection.rs (target/release/build/vektortype-core/1b25318525c399d8/out/selection-1b25318525c399d8)
+Benchmarking adaptive_14
+Benchmarking adaptive_14: Analyzing
+adaptive_14             time:   [159.45 µs 160.67 µs 165.55 µs]
+                        change: [+12.126% +15.922% +19.830%] (p = 0.10 > 0.05)
+                        No change in performance detected.
+

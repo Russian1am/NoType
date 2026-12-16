@@ -1,0 +1,79 @@
+    Checking vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage)
+    Checking vektortype-desktop v0.2.1 (/workspace/NoType/crates/vektortype-desktop)
+    Finished `dev` profile [unoptimized] target(s) in 1.96s
+   Compiling vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage)
+   Compiling vektortype-desktop v0.2.1 (/workspace/NoType/crates/vektortype-desktop)
+    Finished `test` profile [unoptimized] target(s) in 2.50s
+     Running unittests src/main.rs (target/debug/build/corpus-compiler/99a8256bd420c22c/out/corpus_compiler-99a8256bd420c22c)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/vektortype-core/cd489bd8b33dc06a/out/vektortype_core-cd489bd8b33dc06a)
+
+running 4 tests
+test learner::posterior_and_decay ... ok
+test corpus::bounds ... ok
+test learner::keyboard_positions_match_both_layouts ... ok
+test corpus::expanded_vocabularies_are_unique_and_indexed ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+
+     Running tests/practice.rs (target/debug/build/vektortype-core/f8b2a7e6fc168e44/out/practice-f8b2a7e6fc168e44)
+
+running 7 tests
+test first_error_survives_retries ... ok
+test corrections ... ok
+test indexed_drill ... ok
+test repeat_overlap_and_blur ... ok
+test deterministic_selection ... ok
+test block_preserves_pick_order_and_adapts_between_blocks ... ok
+test long_session ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+
+     Running unittests src/main.rs (target/debug/build/vektortype-desktop/1e489a8e7ecfab7c/out/vektortype-1e489a8e7ecfab7c)
+
+running 5 tests
+test latin_and_cyrillic ... ok
+test lesson::tests::unseen_banks ... ok
+test palette::palettes_and_legacy_settings ... ok
+test lesson::reserve_limit_punctuation_and_unicode_spaces ... ok
+test lesson::tests::generate_each_mode ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.17s
+
+     Running unittests src/lib.rs (target/debug/build/vektortype-storage/1182c6e17529df70/out/vektortype_storage-1182c6e17529df70)
+
+running 1 test
+test backpressure ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/storage.rs (target/debug/build/vektortype-storage/a97c20ecfc39260f/out/storage-a97c20ecfc39260f)
+
+running 4 tests
+test corrupt_checkpoint_does_not_replace_skills ... ok
+test successive_autosaves_replace_mask_and_preserve_bin_bytes ... ok
+test migrate_resume_and_finish_once ... ok
+test restart_and_prune ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+
+   Doc-tests vektortype_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests vektortype_storage
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage)
+   Compiling vektortype-desktop v0.2.1 (/workspace/NoType/crates/vektortype-desktop)
+    Finished `release` profile [optimized] target(s) in 16.22s
+X11 input, restart, dialogs, backup and CSV passed

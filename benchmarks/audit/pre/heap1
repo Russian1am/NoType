@@ -1,0 +1,12 @@
+    __clone
+      in /lib/x86_64-linux-gnu/libc.so.6
+  and 0B from 15 other places
+
+
+total runtime: 0.68s.
+calls to allocation functions: 153785 (226154/s)
+temporary memory allocations: 24656 (36258/s)
+peak heap memory consumption: 8.07M
+peak RSS (including heaptrack overhead): 52.50M
+total memory leaked: 3.48M
+suppressed leaks: 856B

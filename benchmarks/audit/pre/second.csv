@@ -1,0 +1,10 @@
+corpus_open_ms,0.01600,0.08841,0.15492
+word_selection_us,138.90300,234.18300,517.41500
+sequence_selection_ms,2.21301,3.51705,4.96463
+learner_update_us,0.20700,0.21400,0.33100
+typing_state_update_us,0.36900,0.63200,25.00600
+sqlite_batch_insert_ms,0.25694,1.69194,6.65242
+db_open_and_load_10000_ms,0.31586,2.06733,21.71643
+db_open_and_load_100000_ms,0.34513,1.54688,2.20951
+db_open_and_load_1000000_ms,0.31731,0.87239,1.20999
+db_open_and_load_10000000_ms,0.28723,0.57404,0.89370

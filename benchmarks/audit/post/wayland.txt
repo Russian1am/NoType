@@ -1,0 +1,8 @@
+startup_to_window_ms 35.6098
+startup_to_input_ready_ms 48.8007
+startup_to_first_draw_ms 83.9954
+rss_mib 34.262
+pss_mib 30.306
+key_event_handler_p50_us 0.2890
+key_event_handler_p95_us 1.6020
+key_event_handler_p99_us 27.7450

@@ -1,0 +1,1501 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1015,9 +1015,9 @@
+ ]
+ 
+ [[package]]
+ name = "vektortype-desktop"
+-version = "0.2.0"
++version = "0.2.1"
+ dependencies = [
+  "gtk4",
+  "serde",
+  "toml 0.9.12+spec-1.1.0",
+--- a/crates/vektortype-core/src/adaptive.rs
++++ b/crates/vektortype-core/src/adaptive.rs
+@@ -16,8 +16,9 @@
+     pub limit: usize,
+     pub mode: Mode,
+     pub ease: bool,
+     recent: VecDeque<(usize, u64)>,
++    candidates: Vec<usize>,
+ }
+ impl Selector {
+     pub fn new(corpus: Corpus, seed: u64) -> Self {
+         Self {
+@@ -28,25 +29,33 @@
+             limit: usize::MAX,
+             mode: Mode::Adaptive,
+             ease: false,
+             recent: VecDeque::with_capacity(24),
++            candidates: Vec::new(),
+         }
+     }
+     fn random(&mut self) -> usize {
+         self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+         (self.seed >> 32) as usize
+     }
+-    pub fn pick(&mut self, model: &Model, now: i64) -> Option<&str> {
+-        let drill = self.mode == Mode::Drill;
+-        let focus = if drill {
++    fn focus(&self, model: &Model) -> Option<u32> {
++        if self.mode == Mode::Drill {
+             model.weakest(3, 4).or_else(|| model.weakest(2, 1))
+         } else {
+             model.weakest(0, 4)
+-        };
++        }
++    }
++
++    pub fn pick(&mut self, model: &Model, now: i64) -> Option<&str> {
++        self.pick_focused(model, now, self.focus(model))
++    }
++
++    fn pick_focused(&mut self, model: &Model, now: i64, focus: Option<u32>) -> Option<&str> {
+         let size = self.corpus.size().min(self.limit).max(1);
+         let start = self.random() % size;
+         let mut top = [(f32::NEG_INFINITY, 0, 0); 4];
+-        let mut pool = Vec::with_capacity(128);
++        let pool = &mut self.candidates;
++        pool.clear();
+         if let Some(g) = focus {
+             pool.extend(self.corpus.matching(g).take(48).take_while(|i| *i < size))
+         }
+         // Include the starter vocabulary for early keyboard lessons even when
+@@ -56,9 +65,9 @@
+         }
+         pool.extend((0..size.min(80)).map(|x| (x + start) % size));
+         pool.sort_unstable();
+         pool.dedup();
+-        for i in pool {
++        for &i in pool.iter() {
+             let Some(w) = self.corpus.word(i) else {
+                 continue;
+             };
+             if w.mask & !self.allowed != 0 {
+@@ -75,15 +84,10 @@
+                 jitter += s.var.sqrt();
+                 n += 1.;
+                 hit |= Some(g) == focus;
+             }
+-            let novelty = 1.
+-                - self
+-                    .recent
+-                    .iter()
+-                    .rev()
+-                    .position(|&(j, _)| i == j)
+-                    .map_or(0., |d| 1. / (d + 1) as f32);
++            let distance = self.recent.iter().rev().position(|&(j, _)| i == j);
++            let novelty = 1. - distance.map_or(0., |d| 1. / (d + 1) as f32);
+             let similarity = self.recent.back().map_or(0., |&(_, m)| {
+                 (m & w.mask).count_ones() as f32 / (m | w.mask).count_ones().max(1) as f32
+             });
+             let overload = (risk / n - 0.03_f32).max(0.);
+@@ -106,11 +110,11 @@
+             if self.mode == Mode::Smooth {
+                 score += jitter / n / 120.
+             }
+             if hit {
+-                score += if drill { 1. } else { 0.09 }
++                score += if self.mode == Mode::Drill { 1. } else { 0.09 }
+             }
+-            if let Some(p) = self.recent.iter().rev().position(|&(j, _)| i == j) {
++            if let Some(p) = distance {
+                 score -= 2. - p as f32 / 20.
+             }
+             if score > top[3].0 {
+                 top[3] = (score, i, w.mask);
+@@ -131,11 +135,16 @@
+         self.recent.push_back((i, mask));
+         Some(self.corpus.word(i)?.text)
+     }
+     pub fn block(&mut self, m: &Model, now: i64, n: usize) -> String {
+-        let mut s = String::new();
++        if n == 0 {
++            return String::new();
++        }
++        // The model cannot change during a block. Only seed and recent words advance.
++        let focus = self.focus(m);
++        let mut s = String::with_capacity(n.min(300) * 10);
+         for _ in 0..n {
+-            if let Some(w) = self.pick(m, now) {
++            if let Some(w) = self.pick_focused(m, now, focus) {
+                 if !s.is_empty() {
+                     s.push(' ')
+                 }
+                 s.push_str(w)
+--- a/crates/vektortype-core/src/corpus.rs
++++ b/crates/vektortype-core/src/corpus.rs
+@@ -52,26 +52,30 @@
+     fn put(data: &mut [u8], i: usize, x: usize) {
+         data[i..i + 4].copy_from_slice(&(x as u32).to_le_bytes())
+     }
+     put(&mut out, 8, n);
++    let positions = crate::positions(ru);
++    let normalizer = ((n + 1) as f32).ln();
+     for (i, (w, ids)) in words.iter().enumerate() {
+         let at = HEADER + ROW * i;
+         let off = out.len();
+         put(&mut out, at, off);
+         out[at + 4] = w.len() as u8;
+         out[at + 5] = ids.len() as u8;
+         out[at + 6] = (ids.len() * 4).min(255) as u8;
+         out[at + 7] = w.contains(['-', '\'']) as u8;
+-        let mask = w.chars().fold(0u64, |m, c| {
+-            m | 1 << alphabet(ru).chars().position(|x| x == c).unwrap_or(63)
+-        });
++        let mask = ids
++            .iter()
++            .fold(0u64, |m, &id| m | 1 << positions[id as usize]);
+         out[at + 8..at + 16].copy_from_slice(&mask.to_le_bytes());
+-        let freq = ((n - i + 1) as f32).ln() / ((n + 1) as f32).ln();
+-        let share = grams(ids)
+-            .map(|g| (index[&g].len() as f32).ln())
+-            .sum::<f32>()
+-            / grams(ids).count() as f32
+-            / ((n + 1) as f32).ln();
++        let freq = ((n - i + 1) as f32).ln() / normalizer;
++        let mut sum = 0_f32;
++        let mut count = 0;
++        for g in grams(ids) {
++            sum += (index[&g].len() as f32).ln();
++            count += 1;
++        }
++        let share = sum / count as f32 / normalizer;
+         out[at + 16..at + 20].copy_from_slice(&freq.to_le_bytes());
+         out[at + 20..at + 24].copy_from_slice(&share.to_le_bytes());
+         out.extend(w.as_bytes());
+         out.extend(ids);
+--- a/crates/vektortype-core/src/learner.rs
++++ b/crates/vektortype-core/src/learner.rs
+@@ -1,5 +1,5 @@
+-use crate::{alphabet, code};
++use crate::{code, positions};
+ use std::collections::HashMap;
+ #[derive(Default, Debug, Clone, Copy, PartialEq)]
+ pub struct Skill {
+     pub n: u32,
+@@ -37,12 +37,9 @@
+     pub dirty: Vec<u32>,
+ }
+ pub const CONTEXT: u32 = 1 << 24;
+ fn right(c: char, ru: bool) -> bool {
+-    let i = alphabet(ru)
+-        .chars()
+-        .position(|x| code(x) == code(c))
+-        .unwrap_or(0);
++    let i = positions(ru)[code(c) as usize];
+     if ru {
+         matches!(i,5..12|17..23|28..32)
+     } else {
+         matches!(i,5..10|15..19|24..26)
+@@ -114,10 +111,11 @@
+                     && g < CONTEXT
+                     && g > 32
+                     && (len == 0 || (g.ilog2() / 8 + 1) as usize == len)
+             })
+-            .max_by(|(a, x), (b, y)| x.deficit().total_cmp(&y.deficit()).then(a.cmp(b)))
+-            .map(|(&k, _)| k)
++            .map(|(&id, skill)| (id, skill.deficit()))
++            .max_by(|(a, x), (b, y)| x.total_cmp(y).then(a.cmp(b)))
++            .map(|(id, _)| id)
+     }
+     pub fn changes(&mut self) -> Vec<(u32, Skill)> {
+         self.dirty.sort_unstable();
+         self.dirty.dedup();
+@@ -138,4 +136,28 @@
+     assert!(
+         t.risk() < s.risk() && t.retention(90000) > s.retention(90000) && t.retention(90000) < 1.
+     );
+ }
++
++#[test]
++fn keyboard_positions_match_both_layouts() {
++    for ru in [false, true] {
++        let letters = crate::alphabet(ru);
++        for c in format!("{}{} 12,-🚀", crate::RU, crate::EN).chars() {
++            for ch in [c, c.to_uppercase().next().unwrap()] {
++                let index = letters
++                    .chars()
++                    .position(|x| code(x) == code(ch))
++                    .unwrap_or(63);
++                assert_eq!(positions(ru)[code(ch) as usize] as usize, index);
++                assert_eq!(
++                    right(ch, ru),
++                    if ru {
++                        matches!(index,5..12|17..23|28..32)
++                    } else {
++                        matches!(index,5..10|15..19|24..26)
++                    }
++                );
++            }
++        }
++    }
++}
+--- a/crates/vektortype-core/src/lib.rs
++++ b/crates/vektortype-core/src/lib.rs
+@@ -7,8 +7,23 @@
+ pub const EN: &str = "qwertyuiopasdfghjklzxcvbnm";
+ pub fn alphabet(ru: bool) -> &'static str {
+     if ru { RU } else { EN }
+ }
++// Bit 63 is reserved by VTC1 for characters outside the keyboard alphabet.
++fn positions(ru: bool) -> &'static [u8; 256] {
++    use std::sync::LazyLock;
++    static POSITIONS: LazyLock<[[u8; 256]; 2]> = LazyLock::new(|| {
++        [EN, RU].map(|letters| {
++            let mut table = [63; 256];
++            for (index, ch) in letters.chars().enumerate() {
++                table[code(ch) as usize] = index as u8;
++            }
++            table
++        })
++    });
++    &POSITIONS[ru as usize]
++}
++
+ pub fn code(c: char) -> u8 {
+     match c {
+         'а'..='я' => 128 + (c as u32 - 'а' as u32) as u8,
+         'ё' => 160,
+--- a/crates/vektortype-core/tests/practice.rs
++++ b/crates/vektortype-core/tests/practice.rs
+@@ -108,4 +108,35 @@
+     assert_eq!(s.model.skills[&97].errors, 1);
+     assert_eq!(s.model.skills[&97].fixes, 2);
+     assert_eq!(s.m.hold, 40);
+ }
++
++#[test]
++fn block_preserves_pick_order_and_adapts_between_blocks() {
++    for mode in [Mode::Drill, Mode::Adaptive, Mode::Learn, Mode::Smooth] {
++        let selector = || {
++            let mut s = Selector::new(Corpus::builtin(false), 8731);
++            s.mode = mode;
++            if mode == Mode::Learn {
++                s.allowed = (1 << 19) - 1;
++            }
++            s
++        };
++        let (mut single, mut batch) = (selector(), selector());
++        let mut m = Model::default();
++        for word in ["th", "the", "and"] {
++            let id = word.bytes().fold(0, |v, c| v << 8 | u32::from(c));
++            for _ in 0..6 {
++                m.observe(id, false, 0., 4);
++            }
++            assert!(batch.block(&m, 5, 0).is_empty());
++            let expected = (0..35)
++                .filter_map(|_| single.pick(&m, 5).map(str::to_owned))
++                .collect::<Vec<_>>()
++                .join(" ");
++            assert_eq!(batch.block(&m, 5, 35), expected);
++            assert_eq!(batch.seed, single.seed);
++        }
++        // Equal deficits must be resolved by key, independent of HashMap order.
++        assert_eq!(m.weakest(3, 4), Some(0x746865));
++    }
++}
+--- a/crates/vektortype-desktop/Cargo.toml
++++ b/crates/vektortype-desktop/Cargo.toml
+@@ -1,7 +1,7 @@
+ [package]
+ name="vektortype-desktop"
+-version="0.2.0"
++version="0.2.1"
+ edition="2024"
+ 
+ [dependencies]
+ vektortype-core.workspace=true
+--- a/crates/vektortype-desktop/src/area.rs
++++ b/crates/vektortype-desktop/src/area.rs
+@@ -14,9 +14,73 @@
+ struct Geometry {
+     width: i32,
+     layout: pango::Layout,
+     boxes: Vec<Rect>,
+-}
++    // Maximum bottom up to each row and its exclusive character end.
++    rows: Vec<(f32, usize)>,
++    layers: [Option<gtk::gsk::RenderNode>; 3],
++}
++impl Geometry {
++    fn new(obj: &TypingArea, session: &Session, width: i32, font: &str) -> Self {
++        let text: String = session.target.iter().collect();
++        let layout = obj.create_pango_layout(Some(&text));
++        layout.set_font_description(Some(&pango::FontDescription::from_string(font)));
++        layout.set_wrap(pango::WrapMode::WordChar);
++        layout.set_width(width * pango::SCALE);
++        layout.set_spacing(34 * pango::SCALE);
++        let px = |v: i32| v as f32 / pango::SCALE as f32;
++        let boxes: Vec<_> = text
++            .char_indices()
++            .map(|(at, _)| {
++                let b = layout.index_to_pos(at as i32);
++                Rect::new(px(b.x()), px(b.y()), px(b.width()).max(2.), px(b.height()))
++            })
++            .collect();
++
++        let mut rows = Vec::new();
++        let mut bottom = 0_f32;
++        let mut end = 0;
++        for row in boxes.chunk_by(|a, b| a.y() == b.y()) {
++            for b in row {
++                bottom = bottom.max(b.y() + b.height());
++            }
++            end += row.len();
++            rows.push((bottom, end));
++        }
++        Self {
++            width,
++            layout,
++            boxes,
++            rows,
++            layers: Default::default(),
++        }
++    }
++
++    fn first_visible(&self, offset: f32) -> usize {
++        let hidden = self
++            .rows
++            .partition_point(|(bottom, _)| *bottom + offset <= 0.);
++        if hidden == 0 {
++            0
++        } else {
++            self.rows[hidden - 1].1
++        }
++    }
++
++    // One immutable node per used text colour. Clips share its glyph runs.
++    fn paint(&mut self, snap: &gtk::Snapshot, palette: &[RGBA], index: usize) {
++        let layer = &mut self.layers[index];
++        if layer.is_none() {
++            let buffer = gtk::Snapshot::new();
++            buffer.append_layout(&self.layout, &palette[index]);
++            *layer = buffer.to_node();
++        }
++        if let Some(node) = layer {
++            snap.append_node(node);
++        }
++    }
++}
++
+ mod imp {
+     use super::*;
+     #[derive(Default)]
+     pub struct Area {
+@@ -47,31 +111,11 @@
+                 return;
+             }
+             let mut cache = self.cache.borrow_mut();
+             if cache.as_ref().is_none_or(|g| g.width != width) {
+-                let text: String = s.target.iter().collect();
+-                let layout = obj.create_pango_layout(Some(&text));
+-                layout.set_font_description(Some(&pango::FontDescription::from_string(
+-                    &self.font.borrow(),
+-                )));
+-                layout.set_wrap(pango::WrapMode::WordChar);
+-                layout.set_width(width * pango::SCALE);
+-                layout.set_spacing(34 * pango::SCALE);
+-                let px = |v: i32| v as f32 / pango::SCALE as f32;
+-                let boxes = text
+-                    .char_indices()
+-                    .map(|(at, _)| {
+-                        let b = layout.index_to_pos(at as i32);
+-                        Rect::new(px(b.x()), px(b.y()), px(b.width()).max(2.), px(b.height()))
+-                    })
+-                    .collect();
+-                *cache = Some(Geometry {
+-                    width,
+-                    layout,
+-                    boxes,
+-                });
+-            }
+-            let g = cache.as_ref().unwrap();
++                *cache = Some(Geometry::new(&obj, s, width, &self.font.borrow()));
++            }
++            let g = cache.as_mut().unwrap();
+             if g.boxes.is_empty() {
+                 return;
+             }
+             let palette = self.colors.borrow();
+@@ -84,10 +128,10 @@
+                 -(cur.y() - (h - cur.height()) / 2.).clamp(0., total - h)
+             };
+             snap.save();
+             snap.translate(&Point::new(4., y));
+-            snap.append_layout(&g.layout, &palette[0]);
+-            let mut i = 0;
++            g.paint(snap, &palette, 0);
++            let mut i = g.first_visible(y);
+             while i < s.m.pos {
+                 let b = g.boxes[i];
+                 let ok = s.typed[i] == s.target[i];
+                 let mut j = i + 1;
+@@ -97,9 +141,9 @@
+                 let end = g.boxes[j - 1];
+                 let w = end.x() + end.width() - b.x();
+                 if b.y() + y + b.height() > 0. && b.y() + y < h {
+                     snap.push_clip(&Rect::new(b.x(), b.y(), w, b.height()));
+-                    snap.append_layout(&g.layout, &palette[if ok { 1 } else { 2 }]);
++                    g.paint(snap, &palette, if ok { 1 } else { 2 });
+                     if !ok {
+                         snap.append_color(
+                             &palette[2],
+                             &Rect::new(b.x(), b.y() + b.height() - 2., w, 2.),
+@@ -146,8 +190,24 @@
+     }
+ }
+ glib::wrapper! {pub struct TypingArea(ObjectSubclass<imp::Area>) @extends gtk::Widget,@implements gtk::Accessible,gtk::Buildable,gtk::ConstraintTarget;}
+ impl TypingArea {
++    pub fn set_style(&self, colors: &[RGBA], font: &str, animated: bool) {
++        let imp = self.imp();
++        let mut cache = imp.cache.borrow_mut();
++        if *imp.font.borrow() != font {
++            imp.font.replace(font.to_owned());
++            *cache = None;
++        }
++        if *imp.colors.borrow() != colors {
++            imp.colors.replace(colors.to_vec());
++            if let Some(g) = cache.as_mut() {
++                g.layers = Default::default();
++            }
++        }
++        imp.animated.set(animated);
++        self.queue_draw();
++    }
+     pub fn extend(&self, additional: &str) {
+         let mut state = self.imp().session.borrow_mut();
+         let s = state.as_mut().unwrap();
+         s.target.push(' ');
+--- /dev/null
++++ b/crates/vektortype-desktop/src/benchmark.rs
+@@ -0,0 +1,106 @@
++use super::*;
++pub(super) fn schedule(
++    main: glib::MainLoop,
++    p: Rc<Practice>,
++    start: Instant,
++    created: Duration,
++    ready: Duration,
++) {
++    glib::timeout_add_local_once(Duration::from_millis(250), move || {
++        let Some(first) = p.area.imp().first.get() else {
++            main.quit();
++            return;
++        };
++        println!(
++            "startup_to_window_ms {:.4}\nstartup_to_input_ready_ms {:.4}\nstartup_to_first_draw_ms {:.4}",
++            created.as_secs_f64() * 1000.,
++            ready.as_secs_f64() * 1000.,
++            first.duration_since(start).as_secs_f64() * 1000.
++        );
++        for line in std::fs::read_to_string("/proc/self/smaps_rollup")
++            .unwrap_or_default()
++            .lines()
++        {
++            if line.starts_with("Rss:") || line.starts_with("Pss:") {
++                let mut parts = line.split_whitespace();
++                let name = parts.next().unwrap().trim_end_matches(':').to_lowercase();
++                let kib = parts.next().unwrap().parse::<f64>().unwrap();
++                println!("{name}_mib {:.3}", kib / 1024.);
++            }
++        }
++        let finish = move || {
++            let text = p
++                .area
++                .imp()
++                .session
++                .borrow()
++                .as_ref()
++                .unwrap()
++                .target
++                .clone();
++            for ch in text {
++                // GDK maps Cyrillic keysyms differently from Unicode.
++                let key = benchmark_key(ch);
++                p.key(key, 38, gdk::ModifierType::empty(), false);
++                p.key(key, 38, gdk::ModifierType::empty(), true);
++            }
++            assert_eq!(
++                p.area.imp().session.borrow().as_ref().unwrap().m.accuracy(),
++                1.
++            );
++            let mut samples = p.samples.borrow_mut();
++            samples.sort_unstable_by(f64::total_cmp);
++            for q in [50, 95, 99] {
++                println!(
++                    "key_event_handler_p{q}_us {:.4}",
++                    samples[samples.len() * q / 100]
++                )
++            }
++            main.quit()
++        };
++        if env::var_os("VT_IDLE").is_some() {
++            let mark = Instant::now();
++            let cpu = cpu_ticks();
++            glib::timeout_add_local_once(Duration::from_secs(2), move || {
++                let hz = env::var("VT_IDLE").unwrap().parse::<f64>().unwrap();
++                println!(
++                    "idle_cpu_percent {:.3}",
++                    100. * (cpu_ticks() - cpu) as f64 / hz / mark.elapsed().as_secs_f64()
++                );
++                finish()
++            });
++        } else {
++            finish()
++        }
++    });
++}
++fn benchmark_key(ch: char) -> gdk::Key {
++    if ch == ' ' {
++        return gdk::Key::space;
++    }
++    let names = [
++        "a", "be", "ve", "ghe", "de", "ie", "zhe", "ze", "i", "shorti", "ka", "el", "em", "en",
++        "o", "pe", "er", "es", "te", "u", "ef", "ha", "tse", "che", "sha", "shcha", "hardsign",
++        "yeru", "softsign", "e", "yu", "ya", "io",
++    ];
++    let name = match ch {
++        '-' => "minus".to_owned(),
++        '\'' => "apostrophe".to_owned(),
++        _ => format!("Cyrillic_{}", names[usize::from(code(ch) - 128)]),
++    };
++    let k = gdk::Key::from_name(name).expect("benchmark keysym");
++    assert_eq!(k.to_unicode(), Some(ch));
++    k
++}
++fn cpu_ticks() -> u64 {
++    std::fs::read_to_string("/proc/self/stat")
++        .unwrap()
++        .rsplit_once(')')
++        .unwrap()
++        .1
++        .split_whitespace()
++        .skip(11)
++        .take(2)
++        .map(|v| v.parse::<u64>().unwrap())
++        .sum()
++}
+--- a/crates/vektortype-desktop/src/lesson.rs
++++ b/crates/vektortype-desktop/src/lesson.rs
+@@ -144,20 +144,30 @@
+         action[n / 6 % 6],
+         place[n / 36]
+     ))
+ }
++fn join_words<'a>(c: &Config, words: impl Iterator<Item = &'a str>, capacity: usize) -> String {
++    let punctuation = c.punctuation && MODES[c.mode] == Mode::Adaptive;
++    let mut text = String::with_capacity(capacity);
++    for (i, word) in words.enumerate() {
++        if i > 0 {
++            text.push(' ');
++        }
++        text.push_str(word);
++        if punctuation {
++            match i % 7 {
++                2 => text.push(','),
++                6 => text.push('.'),
++                _ => (),
++            }
++        }
++    }
++    text
++}
++
+ pub fn punctuate(c: &Config, words: String) -> String {
+-    if c.punctuation && c.mode == 0 {
+-        words
+-            .split_whitespace()
+-            .enumerate()
+-            .map(|(i, w)| match i % 7 {
+-                2 => format!("{w},"),
+-                6 => format!("{w}."),
+-                _ => w.to_string(),
+-            })
+-            .collect::<Vec<_>>()
+-            .join(" ")
++    if c.punctuation && MODES[c.mode] == Mode::Adaptive {
++        join_words(c, words.split_whitespace(), words.len())
+     } else {
+         words
+     }
+ }
+@@ -169,9 +179,9 @@
+     free: &str,
+ ) -> Result<Session> {
+     let mode = MODES[c.mode];
+     let text = match mode {
+-        Mode::Free => free.split_whitespace().collect::<Vec<_>>().join(" "),
++        Mode::Free => join_words(c, free.split_whitespace(), free.len()),
+         Mode::Code | Mode::Numbers => {
+             let snippets = if mode == Mode::Code {
+                 [
+                     "fn main() { let n = 42; println!(\"{}\", n); }",
+@@ -215,16 +225,19 @@
+                 50
+             } else {
+                 c.words
+             };
+-            let n = reserve.split_whitespace().count();
+-            let rest = sel.block(&m, now(), count.saturating_sub(n));
+-            let words = format!("{reserve} {rest}")
+-                .split_whitespace()
+-                .take(count)
+-                .collect::<Vec<_>>()
+-                .join(" ");
+-            punctuate(c, words)
++            let saved = reserve.split_whitespace().take(count);
++            let rest = sel.block(&m, now(), count - saved.clone().count());
++            if reserve.is_empty() {
++                punctuate(c, rest)
++            } else {
++                join_words(
++                    c,
++                    saved.chain(rest.split_whitespace()),
++                    reserve.len() + rest.len() + 1,
++                )
++            }
+         }
+     };
+     if text.is_empty() {
+         return Err("Нет доступного текста / No available text".into());
+@@ -276,4 +289,25 @@
+             }
+         }
+     }
+ }
++
++#[test]
++fn reserve_limit_punctuation_and_unicode_spaces() {
++    let mut c = Config {
++        punctuation: true,
++        words: 7,
++        ..Config::default()
++    };
++    let m = Model::default();
++    let mut sel = selector(&c, &m);
++    let seed = sel.seed;
++    let s = create(&c, m, &mut sel, " ёж  и кит сон раз два три лишнее ", "").unwrap();
++    assert_eq!(
++        s.target.iter().collect::<String>(),
++        "ёж и кит, сон раз два три."
++    );
++    assert_eq!(seed, sel.seed);
++    c.mode = Mode::Free as usize;
++    let s = create(&c, s.model, &mut sel, "", " A\u{2003}е\u{301}  🦀 ").unwrap();
++    assert_eq!(s.target.iter().collect::<String>(), "A е\u{301} 🦀");
++}
+--- a/crates/vektortype-desktop/src/main.rs
++++ b/crates/vektortype-desktop/src/main.rs
+@@ -1,4 +1,5 @@
++mod benchmark;
+ mod palette;
+ mod toolbar;
+ use palette::theme;
+ mod area;
+@@ -37,9 +38,9 @@
+ }
+ struct Practice {
+     area: TypingArea,
+     sel: RefCell<Selector>,
+-    config: Config,
++    config: Rc<Config>,
+     worker: RefCell<Option<db::Worker>>,
+     started: Cell<i64>,
+     origin: Instant,
+     offset: u64,
+@@ -51,9 +52,10 @@
+     completed_words: Cell<usize>,
+     free: String,
+     numbers: [gtk::Label; 3],
+     hint: gtk::Label,
+-    keyboard: Keyboard,
++    keyboard: Option<Keyboard>,
++    showing_metrics: Cell<Option<bool>>,
+     bar: gtk::ProgressBar,
+     lit: Cell<Option<char>>,
+     zen: Cell<bool>,
+     chrome: Vec<glib::WeakRef<gtk::Widget>>,
+@@ -66,59 +68,48 @@
+         self.zen.set(!self.zen.get());
+         for w in self.chrome.iter().filter_map(|w| w.upgrade()) {
+             w.set_visible(!self.zen.get())
+         }
++        if !self.zen.get() {
++            self.refresh();
++        }
+         self.area.grab_focus();
+     }
+     fn refresh(&self) {
++        if self.zen.get() {
++            return;
++        }
+         let session = self.area.imp().session.borrow();
+         let s = session.as_ref().unwrap();
+         let m = s.m;
+         let c = &self.config;
+         let mode = MODES[c.mode];
+         let complete = s.complete();
+         let visible = m.attempts > 0;
+-        if let Some(panel) = self.numbers[0].parent() {
+-            panel.set_opacity(if visible { 1. } else { 0. })
+-        }
+-        self.count.set_opacity(if visible { 1. } else { 0. });
+-        self.bar.set_opacity(if visible { 1. } else { 0. });
+-        let next = s.target.get(m.pos).copied();
+-        self.keyboard.light(self.lit.replace(next), next);
+-        self.bar.set_fraction(if c.timed() {
++        let meters = c.metrics && mode != Mode::Benchmark;
++        if self.showing_metrics.replace(Some(visible)) != Some(visible) {
++            let opacity = if visible { 1. } else { 0. };
++            if meters && let Some(panel) = self.numbers[0].parent() {
++                panel.set_opacity(opacity)
++            }
++            self.count.set_opacity(opacity);
++            self.bar.set_opacity(opacity);
++        }
++        if let Some(keyboard) = &self.keyboard {
++            let next = s.target.get(m.pos).copied();
++            keyboard.light(self.lit.replace(next), next);
++        }
++        let fraction = if c.timed() {
+             (m.elapsed as f64 / 1e6 / c.seconds as f64).min(1.)
+         } else {
+             m.pos as f64 / s.target.len() as f64
+-        });
+-        self.count
+-            .set_text(&format!("{} / {}", m.pos, s.target.len()));
+-        let values = if m.attempts == 0 {
+-            ["—".into(), "—".into(), "0:00".into()]
+-        } else {
+-            let sec = if c.timed() {
+-                u64::from(c.seconds).saturating_sub(m.elapsed / 1000000)
+-            } else {
+-                m.elapsed / 1000000
+-            };
+-            [
+-                if m.elapsed < 500000
+-                    || mode == Mode::Accuracy && !complete
+-                    || mode == Mode::Speed && !m.safe()
+-                {
+-                    "—".into()
+-                } else {
+-                    format!("{:.0}", m.net())
+-                },
+-                if mode == Mode::Smooth {
+-                    format!("{:.0}%", 100. * m.consistency)
+-                } else {
+-                    format!("{:.1}%", 100. * m.first_pass())
+-                },
+-                format!("{}:{:02}", sec / 60, sec % 60),
+-            ]
+         };
+-        for (l, v) in self.numbers.iter().zip(values) {
+-            l.set_text(&v)
++        if self.bar.fraction() != fraction {
++            self.bar.set_fraction(fraction);
++        }
++        set_changed(&self.count, &format!("{} / {}", m.pos, s.target.len()));
++        if meters {
++            self.refresh_meters(m, mode, complete);
+         }
+         let msg = if complete {
+             c.t(
+                 "Готово   ·   Enter  следующий блок",
+@@ -159,16 +150,51 @@
+                 },
+                 m.net(),
+                 100. * m.accuracy()
+             ));
+-        } else if m.attempts == 0 && mode == Mode::Adaptive && !weak(&s.model).is_empty() {
+-            self.hint.set_text(&format!(
+-                "{}   ·   {}",
+-                c.t("Для повторения", "Review"),
+-                weak(&s.model)
+-            ))
++        } else if m.attempts == 0 && mode == Mode::Adaptive {
++            let review = weak(&s.model);
++            if review.is_empty() {
++                set_changed(&self.hint, msg);
++            } else {
++                set_changed(
++                    &self.hint,
++                    &format!("{}   ·   {review}", c.t("Для повторения", "Review")),
++                );
++            }
+         } else {
+-            self.hint.set_text(msg)
++            set_changed(&self.hint, msg)
++        }
++    }
++    fn refresh_meters(&self, m: typing::Metrics, mode: Mode, complete: bool) {
++        let c = &self.config;
++        let values = if m.attempts == 0 {
++            ["—".into(), "—".into(), "0:00".into()]
++        } else {
++            let sec = if c.timed() {
++                u64::from(c.seconds).saturating_sub(m.elapsed / 1000000)
++            } else {
++                m.elapsed / 1000000
++            };
++            [
++                if m.elapsed < 500000
++                    || mode == Mode::Accuracy && !complete
++                    || mode == Mode::Speed && !m.safe()
++                {
++                    "—".into()
++                } else {
++                    format!("{:.0}", m.net())
++                },
++                if mode == Mode::Smooth {
++                    format!("{:.0}%", 100. * m.consistency)
++                } else {
++                    format!("{:.1}%", 100. * m.first_pass())
++                },
++                format!("{}:{:02}", sec / 60, sec % 60),
++            ]
++        };
++        for (l, v) in self.numbers.iter().zip(values) {
++            set_changed(l, &v)
+         }
+     }
+     fn micros(&self) -> u64 {
+         self.offset + self.origin.elapsed().as_micros() as u64
+@@ -235,30 +261,35 @@
+                 p.refresh();
+                 let mut sel = p.sel.borrow_mut();
+                 let binding = p.area.imp().session.borrow();
+                 let s = binding.as_ref().unwrap();
+-                if matches!(
+-                    sel.mode,
+-                    Mode::Adaptive
+-                        | Mode::Speed
+-                        | Mode::Accuracy
+-                        | Mode::Review
+-                        | Mode::Smooth
+-                        | Mode::Drill
+-                        | Mode::Retrain
+-                ) && p.completed_words.get() > 0
++                let completed = p.completed_words.take();
++                if completed > 0
++                    && matches!(
++                        sel.mode,
++                        Mode::Adaptive
++                            | Mode::Speed
++                            | Mode::Accuracy
++                            | Mode::Review
++                            | Mode::Smooth
++                            | Mode::Drill
++                            | Mode::Retrain
++                    )
+                 {
+                     sel.ease = s.m.attempts >= 10 && !s.m.safe();
+                     let mut reserve = p.reserve.borrow_mut();
+-                    for _ in 0..p.completed_words.take() {
+-                        if reserve.split_whitespace().count()
+-                            < if sel.mode == Mode::Drill {
+-                                7
+-                            } else {
+-                                p.config.words.min(50)
+-                            }
+-                            && let Some(word) = sel.pick(&s.model, now())
+-                        {
++                    let limit = if sel.mode == Mode::Drill {
++                        7
++                    } else {
++                        p.config.words.min(50)
++                    };
++                    let mut available = limit.saturating_sub(reserve.split_whitespace().count());
++                    for _ in 0..completed {
++                        if available == 0 {
++                            break;
++                        }
++                        if let Some(word) = sel.pick(&s.model, now()) {
++                            available -= 1;
+                             if !reserve.is_empty() {
+                                 reserve.push(' ')
+                             }
+                             reserve.push_str(word)
+@@ -390,9 +421,11 @@
+                 s.expired = elapsed == limit;
+                 if update {
+                     drop(binding);
+                     p.refresh();
+-                    p.area.queue_draw()
++                    if elapsed == limit {
++                        p.area.queue_draw();
++                    }
+                 }
+                 glib::ControlFlow::Continue
+             });
+         }
+@@ -493,10 +526,10 @@
+         "preferences-system-symbolic",
+         c.t("Настройки · F2", "Settings · F2"),
+     );
+     let colors = toolbar::icon("weather-clear-symbolic", c.t("Цвета · F4", "Colors · F4"));
+-    let head = toolbar::header(c, &stat, &pref, &colors, &change);
+-    let zen = head.last_child().and_downcast::<gtk::Button>().unwrap();
++    let config = Rc::new(c.clone());
++    let (head, zen) = toolbar::header(&config, &stat, &pref, &colors, &change);
+     root.append(&head);
+     let body = Panel::new(Vertical, 12);
+     body.set_margin_start(45);
+     body.set_margin_end(45);
+@@ -507,9 +540,9 @@
+     let skip = toolbar::icon(
+         "view-refresh-symbolic",
+         c.t("Следующий блок · Enter", "Next block · Enter"),
+     );
+-    let deck = toolbar::deck(c, &win, &change, &choose, &skip);
++    let deck = toolbar::deck(&config, &win, &change, &choose, &skip);
+     body.append(&deck);
+     let strip = Panel::new(Horizontal, 12);
+     strip.set_halign(gtk::Align::Center);
+     strip.set_margin_top(8);
+@@ -546,24 +579,27 @@
+     let count = label("", "dim");
+     info.append(&hint);
+     info.append(&count);
+     body.append(&info);
+-    let keyboard = Keyboard::new(c.ru, None);
+-    keyboard.view.set_margin_top(10);
+-    if (c.keyboard || c.mode == 9) && c.mode != 11 {
+-        body.append(&keyboard.view)
+-    }
+-    let chrome: [gtk::Widget; 6] = [
++    let mut chrome: Vec<gtk::Widget> = vec![
+         head.upcast(),
+         deck.upcast(),
+         strip.upcast(),
+         bar.clone().upcast(),
+         info.upcast(),
+-        keyboard.view.clone().upcast(),
+     ];
++    let keyboard = ((c.keyboard || MODES[c.mode] == Mode::Learn)
++        && MODES[c.mode] != Mode::Benchmark)
++        .then(|| {
++            let keyboard = Keyboard::new(c.ru, None);
++            keyboard.view.set_margin_top(10);
++            body.append(&keyboard.view);
++            chrome.push(keyboard.view.clone().upcast());
++            keyboard
++        });
+     let p = Rc::new(Practice {
+         area,
+-        config: c.clone(),
++        config,
+         worker: RefCell::new(Some(db::Worker::continuing(conn, c.raw_days, resume_id))),
+         started: Cell::new(started),
+         offset,
+         epoch: now(),
+@@ -577,8 +613,9 @@
+         free: custom,
+         numbers,
+         hint,
+         keyboard,
++        showing_metrics: Cell::new(None),
+         bar,
+         count,
+         lit: Cell::new(None),
+         zen: Cell::new(false),
+@@ -638,19 +675,43 @@
+     }
+     {
+         let parent = win.downgrade();
+         let p = p.clone();
+-        stat.connect_clicked(move |_| {
+-            let db = db::open(&path, false).and_then(|db| db::stats(&db, p.config.profile()));
+-            match db {
+-                Ok(data) => stats(
+-                    &parent.upgrade().unwrap(),
+-                    &p.config,
+-                    &p.area.imp().session.borrow().as_ref().unwrap().model,
+-                    data,
+-                ),
+-                Err(e) => p.hint.set_text(&e.to_string()),
++        stat.connect_clicked(move |button| {
++            if !button.is_sensitive() {
++                return;
+             }
++            button.set_sensitive(false);
++            let button = button.downgrade();
++            let practice = Rc::downgrade(&p);
++            let parent = parent.clone();
++            let profile = p.config.profile();
++            let path = path.clone();
++            glib::spawn_future_local(async move {
++                // A competing WAL writer can delay open. No GTK object crosses threads.
++                let result = gtk::gio::spawn_blocking(move || {
++                    db::open(&path, false).and_then(|db| db::stats(&db, profile))
++                })
++                .await;
++                let (Some(button), Some(parent), Some(p)) =
++                    (button.upgrade(), parent.upgrade(), practice.upgrade())
++                else {
++                    return;
++                };
++                button.set_sensitive(true);
++                match result {
++                    Ok(Ok(data)) => stats(
++                        &parent,
++                        &p.config,
++                        &p.area.imp().session.borrow().as_ref().unwrap().model,
++                        data,
++                    ),
++                    Ok(Err(e)) => p.hint.set_text(&e.to_string()),
++                    Err(_) => p
++                        .hint
++                        .set_text(p.config.t("Ошибка статистики", "Statistics failed")),
++                }
++            });
+         });
+     }
+     {
+         let p = p.clone();
+@@ -729,77 +790,9 @@
+     win.present();
+     p.area.grab_focus();
+     let ready = start.elapsed();
+     if bench {
+-        let main = main.clone();
+-        let p = p.clone();
+-        glib::timeout_add_local_once(Duration::from_millis(250), move || {
+-            let Some(first) = p.area.imp().first.get() else {
+-                main.quit();
+-                return;
+-            };
+-            println!(
+-                "startup_to_window_ms {:.4}\nstartup_to_input_ready_ms {:.4}\nstartup_to_first_draw_ms {:.4}",
+-                created.as_secs_f64() * 1000.,
+-                ready.as_secs_f64() * 1000.,
+-                first.duration_since(start).as_secs_f64() * 1000.
+-            );
+-            for line in std::fs::read_to_string("/proc/self/smaps_rollup")
+-                .unwrap_or_default()
+-                .lines()
+-            {
+-                if line.starts_with("Rss:") || line.starts_with("Pss:") {
+-                    let mut parts = line.split_whitespace();
+-                    let name = parts.next().unwrap().trim_end_matches(':').to_lowercase();
+-                    let kib = parts.next().unwrap().parse::<f64>().unwrap();
+-                    println!("{name}_mib {:.3}", kib / 1024.);
+-                }
+-            }
+-            let finish = move || {
+-                let text = p
+-                    .area
+-                    .imp()
+-                    .session
+-                    .borrow()
+-                    .as_ref()
+-                    .unwrap()
+-                    .target
+-                    .clone();
+-                for ch in text {
+-                    // GDK maps Cyrillic keysyms differently from Unicode.
+-                    let key = benchmark_key(ch);
+-                    p.key(key, 38, gdk::ModifierType::empty(), false);
+-                    p.key(key, 38, gdk::ModifierType::empty(), true);
+-                }
+-                assert_eq!(
+-                    p.area.imp().session.borrow().as_ref().unwrap().m.accuracy(),
+-                    1.
+-                );
+-                let mut samples = p.samples.borrow_mut();
+-                samples.sort_unstable_by(f64::total_cmp);
+-                for q in [50, 95, 99] {
+-                    println!(
+-                        "key_event_handler_p{q}_us {:.4}",
+-                        samples[samples.len() * q / 100]
+-                    )
+-                }
+-                main.quit()
+-            };
+-            if env::var_os("VT_IDLE").is_some() {
+-                let mark = Instant::now();
+-                let cpu = cpu_ticks();
+-                glib::timeout_add_local_once(Duration::from_secs(2), move || {
+-                    let hz = env::var("VT_IDLE").unwrap().parse::<f64>().unwrap();
+-                    println!(
+-                        "idle_cpu_percent {:.3}",
+-                        100. * (cpu_ticks() - cpu) as f64 / hz / mark.elapsed().as_secs_f64()
+-                    );
+-                    finish()
+-                });
+-            } else {
+-                finish()
+-            }
+-        });
++        benchmark::schedule(main.clone(), p.clone(), start, created, ready);
+     }
+     main.run();
+     if bench && p.samples.borrow().is_empty() {
+         return Err("Benchmark window not rendered".into());
+@@ -833,38 +826,8 @@
+         n.good = color.good.clone();
+         n.bad = color.bad.clone();
+     }
+     Ok(next)
+-}
+-fn benchmark_key(ch: char) -> gdk::Key {
+-    if ch == ' ' {
+-        return gdk::Key::space;
+-    }
+-    let names = [
+-        "a", "be", "ve", "ghe", "de", "ie", "zhe", "ze", "i", "shorti", "ka", "el", "em", "en",
+-        "o", "pe", "er", "es", "te", "u", "ef", "ha", "tse", "che", "sha", "shcha", "hardsign",
+-        "yeru", "softsign", "e", "yu", "ya", "io",
+-    ];
+-    let name = match ch {
+-        '-' => "minus".to_owned(),
+-        '\'' => "apostrophe".to_owned(),
+-        _ => format!("Cyrillic_{}", names[usize::from(code(ch) - 128)]),
+-    };
+-    let k = gdk::Key::from_name(name).expect("benchmark keysym");
+-    assert_eq!(k.to_unicode(), Some(ch));
+-    k
+-}
+-fn cpu_ticks() -> u64 {
+-    std::fs::read_to_string("/proc/self/stat")
+-        .unwrap()
+-        .rsplit_once(')')
+-        .unwrap()
+-        .1
+-        .split_whitespace()
+-        .skip(11)
+-        .take(2)
+-        .map(|v| v.parse::<u64>().unwrap())
+-        .sum()
+ }
+ fn main() -> Result<()> {
+     let start = Instant::now();
+     let args: Vec<_> = env::args().collect();
+--- a/crates/vektortype-desktop/src/palette.rs
++++ b/crates/vektortype-desktop/src/palette.rs
+@@ -7,9 +7,8 @@
+     Box as Panel,
+     Orientation::Horizontal,
+     gdk::{self, RGBA},
+     prelude::*,
+-    subclass::prelude::*,
+ };
+ use std::{
+     cell::{Cell, RefCell},
+     rc::Rc,
+@@ -198,21 +197,27 @@
+                 .unwrap_or_else(|| parse(defaults[c.theme]).unwrap())
+         })
+         .collect()
+ }
++fn stylesheet(colors: &[RGBA]) -> String {
++    let theme = include_str!("theme.css");
++    let values: std::collections::BTreeMap<_, _> = ROLES
++        .iter()
++        .zip(colors)
++        .map(|((key, _, _, _), color)| (*key, hex(*color)))
++        .collect();
++    let mut css = String::with_capacity(theme.len());
++    // The bundled template alternates literal CSS and @role@ placeholders.
++    for (i, part) in theme.split('@').enumerate() {
++        css.push_str(if i % 2 == 0 { part } else { &values[part] });
++    }
++    css
++}
+ pub fn apply(c: &Config, area: &TypingArea, provider: &gtk::CssProvider) {
+-    let mut css = include_str!("theme.css").to_owned();
+-    for ((key, _, _, _), color) in ROLES.iter().zip(resolved(c)) {
+-        css = css.replace(&format!("@{key}@"), &hex(color));
+-    }
+     let colors = resolved(c);
+-    area.imp()
+-        .colors
+-        .replace(vec![colors[8], colors[9], colors[10], colors[11]]);
+-    area.imp().font.replace(c.font.clone());
+-    area.imp().animated.set(c.smooth);
++    let css = stylesheet(&colors);
++    area.set_style(&colors[8..12], &c.font, c.smooth);
+     provider.load_from_data(&css);
+-    area.queue_draw();
+ }
+ pub fn theme(c: &Config, area: &TypingArea) -> gtk::CssProvider {
+     let provider = gtk::CssProvider::new();
+     apply(c, area, &provider);
+@@ -375,8 +380,13 @@
+         let a = resolved(&c);
+         assert_eq!(hex(a[9]), "#abcdef");
+         assert_eq!(hex(a[10]), "#010203");
+         assert_eq!(a.len(), 26);
++        let mut expected = include_str!("theme.css").to_owned();
++        for ((key, _, _, _), color) in ROLES.iter().zip(&a) {
++            expected = expected.replace(&format!("@{key}@"), &hex(*color));
++        }
++        assert_eq!(stylesheet(&a), expected);
+         for (key, _, _, _) in ROLES {
+             assert!(
+                 include_str!("theme.css").contains(&format!("@{key}@"))
+                     || matches!(*key, "target" | "correct" | "error" | "caret")
+--- a/crates/vektortype-desktop/src/toolbar.rs
++++ b/crates/vektortype-desktop/src/toolbar.rs
+@@ -13,13 +13,18 @@
+     }
+     b.set_valign(gtk::Align::Center);
+     b
+ }
+-fn action(b: &gtk::Button, c: &Config, change: &Change, update: impl Fn(&mut Config) + 'static) {
++fn action(
++    b: &gtk::Button,
++    c: &Rc<Config>,
++    change: &Change,
++    update: impl Fn(&mut Config) + 'static,
++) {
+     let c = c.clone();
+     let change = change.clone();
+     b.connect_clicked(move |_| {
+-        let mut n = c.clone();
++        let mut n = (*c).clone();
+         update(&mut n);
+         change(n)
+     });
+ }
+@@ -61,14 +66,14 @@
+     space.set_hexpand(true);
+     p.append(&space)
+ }
+ pub fn header(
+-    c: &Config,
++    c: &Rc<Config>,
+     stat: &gtk::Button,
+     pref: &gtk::Button,
+     colors: &gtk::Button,
+     change: &Change,
+-) -> Panel {
++) -> (Panel, gtk::Button) {
+     let head = Panel::new(Horizontal, 12);
+     head.set_margin_top(34);
+     head.set_margin_start(44);
+     head.set_margin_end(44);
+@@ -106,12 +111,12 @@
+     head.append(colors);
+     let zen = icon("view-fullscreen-symbolic", c.t("Дзен · F9", "Zen · F9"));
+     zen.set_widget_name("zen");
+     head.append(&zen);
+-    head
++    (head, zen)
+ }
+ pub fn deck(
+-    c: &Config,
++    c: &Rc<Config>,
+     parent: &gtk::Window,
+     change: &Change,
+     more: &gtk::Button,
+     skip: &gtk::Button,
+@@ -224,9 +229,9 @@
+         v.append(&b);
+         let cfg = cfg.clone();
+         let cb = cb.clone();
+         b.connect_clicked(move |_| {
+-            let mut n = cfg.clone();
++            let mut n = (*cfg).clone();
+             n.mode = 0;
+             let value = field.value_as_int();
+             if times {
+                 n.seconds = value as u32
+--- a/crates/vektortype-desktop/src/ui.rs
++++ b/crates/vektortype-desktop/src/ui.rs
+@@ -4,8 +4,13 @@
+ pub fn label(text: &str, class: &str) -> gtk::Label {
+     let l = gtk::Label::new(Some(text));
+     l.add_css_class(class);
+     l
++}
++pub fn set_changed(label: &gtk::Label, text: &str) {
++    if label.text().as_str() != text {
++        label.set_text(text);
++    }
+ }
+ pub fn button(text: &str) -> gtk::Button {
+     gtk::Button::with_label(text)
+ }
+@@ -69,13 +74,17 @@
+         }
+         Self { view, keys }
+     }
+     pub fn light(&self, old: Option<char>, next: Option<char>) {
++        let (old, next) = (old.map(code), next.map(code));
++        if old == next {
++            return;
++        }
+         for (c, k) in &self.keys {
+-            if old.map(code) == Some(code(*c)) {
++            if old == Some(code(*c)) {
+                 k.remove_css_class("active")
+             }
+-            if next.map(code) == Some(code(*c)) {
++            if next == Some(code(*c)) {
+                 k.add_css_class("active")
+             }
+         }
+     }
+--- a/crates/vektortype-storage/src/lib.rs
++++ b/crates/vektortype-storage/src/lib.rs
+@@ -87,9 +87,17 @@
+     pub started: i64,
+     pub state: Progress,
+ }
+ pub fn resume(db: &Connection, p: u8, mode: Mode) -> Result<Option<Resume>> {
+-    let row=db.query_row("SELECT s.id,s.started,r.state FROM resume r JOIN sessions s ON s.id=r.session WHERE s.profile=? AND s.mode=? AND s.done=0 AND length(r.state)<1000000",params![p,mode as usize],|r|Ok((r.get(0)?,r.get(1)?,r.get::<_,Vec<u8>>(2)?))).optional()?;
++    let row = db
++        .query_row(
++            "SELECT s.id,s.started,r.state FROM resume r
++         JOIN sessions s ON s.id=r.session
++         WHERE r.slot=1 AND s.profile=? AND s.mode=? AND s.done=0 AND length(r.state)<1000000",
++            params![p, mode as usize],
++            |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Vec<u8>>(2)?)),
++        )
++        .optional()?;
+     Ok(row.and_then(|(id, started, bytes)| {
+         let state: Progress = serde_json::from_slice(&bytes).ok()?;
+         state.valid().then_some(Resume { id, started, state })
+     }))
+@@ -107,9 +115,11 @@
+     pub progress: Option<Progress>,
+ }
+ impl Batch {
+     pub fn take(s: &mut Session, mode: Mode, started: i64, finish: bool) -> Self {
+-        let events = std::mem::replace(&mut s.events, Vec::with_capacity(256));
++        // Match the last 200 ms burst, without retaining an oversized backlog.
++        let capacity = s.events.len().clamp(32, 256);
++        let events = std::mem::replace(&mut s.events, Vec::with_capacity(capacity));
+         Self {
+             profile: s.ru as u8 + 2 * (mode == Mode::Retrain) as u8,
+             mode,
+             started,
+@@ -123,8 +133,15 @@
+         }
+     }
+ }
+ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Result<()> {
++    // Encode before taking SQLite's writer lock. The batch is already immutable.
++    let progress = b
++        .progress
++        .as_ref()
++        .map(serde_json::to_vec)
++        .transpose()
++        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+     let tx = db.transaction()?;
+     let p = b.profile;
+     let id = if let Some(i) = *current {
+         i
+@@ -136,11 +153,32 @@
+         )?;
+         tx.last_insert_rowid()
+     };
+     let m = b.m;
+-    let bins: Vec<_> = m.bins.iter().flat_map(|x| x.to_le_bytes()).collect();
+-    tx.execute("UPDATE sessions SET us=?,gross=?,net=?,cpm=?,first_pass=?,accuracy=?,corrections=?,kspc=?,rhythm=?,fatigue=?,rollover=?,hold_us=?,done=?,chars=?,bins=? WHERE id=?",
+-params![m.elapsed,m.gross(),m.net(),m.cpm(),m.first_pass(),m.accuracy(),m.corrections(),m.kspc(),m.consistency,m.fatigue,m.overlaps,m.hold as f64/m.releases.max(1) as f64,b.done&&b.finish,m.correct,bins,id])?;
++    let bins = m.bins.map(u32::to_le_bytes);
++    tx.prepare_cached(
++        "UPDATE sessions SET us=?,gross=?,net=?,cpm=?,first_pass=?,accuracy=?,
++         corrections=?,kspc=?,rhythm=?,fatigue=?,rollover=?,hold_us=?,done=?,chars=?,bins=?
++         WHERE id=?",
++    )?
++    .execute(params![
++        m.elapsed,
++        m.gross(),
++        m.net(),
++        m.cpm(),
++        m.first_pass(),
++        m.accuracy(),
++        m.corrections(),
++        m.kspc(),
++        m.consistency,
++        m.fatigue,
++        m.overlaps,
++        m.hold as f64 / m.releases.max(1) as f64,
++        b.done && b.finish,
++        m.correct,
++        bins.as_flattened(),
++        id,
++    ])?;
+     {
+         let mut stmt =
+             tx.prepare_cached("INSERT INTO keystroke_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
+         for e in &b.events {
+@@ -167,17 +205,14 @@
+         for (g, s) in &b.skills {
+             stmt.execute(params![p, g, s.n, s.errors, s.mean, s.var, s.last, s.fixes])?;
+         }
+     }
+-    if let Some(state) = &b.progress {
+-        let bytes = serde_json::to_vec(state)
+-            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+-        tx.execute(
+-            "INSERT OR REPLACE INTO resume(slot,session,state) VALUES(1,?,?)",
+-            params![id, bytes],
+-        )?;
++    if let Some(bytes) = progress {
++        tx.prepare_cached("INSERT OR REPLACE INTO resume(slot,session,state) VALUES(1,?,?)")?
++            .execute(params![id, bytes])?;
+     } else {
+-        tx.execute("DELETE FROM resume WHERE slot=1", [])?;
++        tx.prepare_cached("DELETE FROM resume WHERE slot=1")?
++            .execute([])?;
+     }
+     if b.finish {
+         let transfer = b.done && b.mode == Mode::Transfer;
+         let practice = b.done && !transfer && b.mode != Mode::Benchmark;
+@@ -223,9 +258,11 @@
+         self.tx.try_send(b)
+     }
+     pub fn close(self) -> Result<()> {
+         drop(self.tx);
+-        self.handle.join().expect("storage thread panicked")
++        self.handle
++            .join()
++            .map_err(|_| rusqlite::Error::UnwindingPanic)?
+     }
+ }
+ #[derive(Default)]
+ pub struct Stats {
+--- a/crates/vektortype-storage/tests/storage.rs
++++ b/crates/vektortype-storage/tests/storage.rs
+@@ -160,4 +160,36 @@
+             .progress
+             .is_none()
+     );
+ }
++
++#[test]
++fn successive_autosaves_replace_mask_and_preserve_bin_bytes() {
++    let mut db = open(std::path::Path::new(":memory:"), false).unwrap();
++    let mut s = Session::new("ё аб", true, Model::default());
++    let mut current = None;
++    for (i, ch) in "ё я".chars().enumerate() {
++        s.input(
++            Key {
++                physical: i as u32,
++                ch: Some(ch),
++                us: i as u64 * 180000,
++                ..Default::default()
++            },
++            1,
++        );
++        s.m.bins = [1, 256, 65536, 16777216, 0, 6, 7, u32::MAX];
++        let b = Batch::take(&mut s, Mode::Adaptive, 123, false);
++        write(&mut db, &mut current, &b).unwrap();
++        let r = resume(&db, 1, Mode::Adaptive).unwrap().unwrap();
++        assert_eq!(current, Some(r.id));
++        let restored = Session::restore(r.state, true, Model::default(), true);
++        assert_eq!(restored.m, s.m);
++        assert_eq!(stats(&db, 1).unwrap().bins, s.m.bins.map(u64::from));
++    }
++    assert_eq!(
++        db.query_row("SELECT count(*) FROM sessions", [], |row| row
++            .get::<_, usize>(0))
++            .unwrap(),
++        1
++    );
++}

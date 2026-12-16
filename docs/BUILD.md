@@ -1,0 +1,28 @@
+# Сборка под Linux
+
+Установите актуальный стабильный Rust через [rustup](https://rustup.rs). Для проекта нужен стандарт Rust 2024 и инструменты rustfmt, clippy. Файл rust-toolchain.toml выбирает stable. Системные пакеты устанавливаются отдельно. Примеры команд для администратора
+
+```bash
+# Debian или Ubuntu
+apt install build-essential libgtk-4-dev libsqlite3-dev pkg-config
+# Fedora
+dnf install gcc gtk4-devel sqlite-devel pkgconf-pkg-config
+# Arch
+pacman -S base-devel gtk4 sqlite pkgconf
+```
+
+Понадобятся шрифт с кириллицей, GTK4 и SQLite с поддержкой WAL, UPSERT, VACUUM INTO и unixepoch() (SQLite ≥3.38). Используйте современный дистрибутив с GTK ≥4.0. Сначала вызовите ./setup.sh, затем ./build.sh и ./run.sh. Для первой сборки нужен доступ к crates.io или заполненный кэш Cargo. Для автономной установки заранее выполните cargo fetch --locked с установленным toolchain.
+
+| Команда | Результат |
+|---|---|
+| ./setup.sh --offline | Проверки и компиляция словарей из локальных данных |
+| ./build.sh --offline | Переносимая release-сборка без загрузки crates |
+| ./build.sh --native | LLVM target-cpu=native для данной машины |
+| ./run.sh --build | Принудительное обращение к Cargo и запуск |
+| ./target/release/vektortype | Прямой запуск с обычным выбором рендерера GTK |
+| ./profile.sh run | Профиль profiling с символами |
+| ./profile.sh memory --benchmark | Разовый анализ heaptrack в изолированной базе |
+| ./profile.sh cpu --benchmark | perf record с DWARF при разрешённых системных счётчиках |
+| ./profile.sh flame --benchmark | cargo-flamegraph и perf |
+
+Профилирование по умолчанию запускает бинарник напрямую. Для сравнения с run.sh экспортируйте GSK_RENDERER=cairo и GDK_DISABLE=gl,vulkan. Не переносите бинарник native на процессор с другим набором инструкций. Переменная CARGO_TARGET_DIR поддерживается всеми скриптами. Если pkg-config не видит gtk4 или sqlite3, проверьте -dev пакеты и PKG_CONFIG_PATH. При ограниченной RAM используйте CARGO_BUILD_JOBS=1.

@@ -1,0 +1,274 @@
+corpus-compiler v0.1.0 (/workspace/NoType/tools/corpus-compiler)
+└── vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core)
+    ├── memmap2 v0.9.12
+    │   └── libc v0.2.191
+    └── serde v1.0.230
+        ├── serde_core v1.0.230
+        └── serde_derive v1.0.230 (proc-macro)
+            ├── proc-macro2 v1.0.107
+            │   └── unicode-ident v1.0.27
+            ├── quote v1.0.47
+            │   └── proc-macro2 v1.0.107 (*)
+            └── syn v3.0.10
+                ├── proc-macro2 v1.0.107 (*)
+                ├── quote v1.0.47 (*)
+                └── unicode-ident v1.0.27
+    [dev-dependencies]
+    └── criterion v0.5.1
+        ├── anes v0.1.6
+        ├── cast v0.3.0
+        ├── ciborium v0.2.2
+        │   ├── ciborium-io v0.2.2
+        │   ├── ciborium-ll v0.2.2
+        │   │   ├── ciborium-io v0.2.2
+        │   │   └── half v2.7.1
+        │   │       ├── cfg-if v1.0.5
+        │   │       └── zerocopy v0.8.66
+        │   │           └── zerocopy-derive v0.8.66 (proc-macro)
+        │   │               ├── proc-macro2 v1.0.107 (*)
+        │   │               ├── quote v1.0.47 (*)
+        │   │               └── syn v2.0.119
+        │   │                   ├── proc-macro2 v1.0.107 (*)
+        │   │                   ├── quote v1.0.47 (*)
+        │   │                   └── unicode-ident v1.0.27
+        │   └── serde v1.0.230 (*)
+        ├── clap v4.6.10
+        │   └── clap_builder v4.6.10
+        │       ├── anstyle v1.0.15
+        │       └── clap_lex v1.1.2
+        ├── criterion-plot v0.5.0
+        │   ├── cast v0.3.0
+        │   └── itertools v0.10.5
+        │       └── either v1.19.0
+        ├── is-terminal v0.4.17
+        │   └── libc v0.2.191
+        ├── itertools v0.10.5 (*)
+        ├── num-traits v0.2.19
+        │   [build-dependencies]
+        │   └── autocfg v1.5.2
+        ├── once_cell v1.21.4
+        ├── oorandom v11.1.5
+        ├── regex v1.13.2
+        │   ├── regex-automata v0.4.19
+        │   │   └── regex-syntax v0.8.12
+        │   └── regex-syntax v0.8.12
+        ├── serde v1.0.230 (*)
+        ├── serde_derive v1.0.230 (proc-macro) (*)
+        ├── serde_json v1.0.157
+        │   ├── itoa v1.0.19
+        │   ├── memchr v2.8.4
+        │   ├── serde_core v1.0.230
+        │   └── zmij v1.0.23
+        ├── tinytemplate v1.2.1
+        │   ├── serde v1.0.230 (*)
+        │   └── serde_json v1.0.157 (*)
+        └── walkdir v2.5.1
+            └── same-file v1.0.6
+
+vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core) (*)
+
+vektortype-desktop v0.2.0 (/workspace/NoType/crates/vektortype-desktop)
+├── gtk4 v0.10.3
+│   ├── cairo-rs v0.21.5
+│   │   ├── bitflags v2.13.2
+│   │   ├── cairo-sys-rs v0.21.5
+│   │   │   ├── glib-sys v0.21.5
+│   │   │   │   └── libc v0.2.191
+│   │   │   │   [build-dependencies]
+│   │   │   │   └── system-deps v7.0.8
+│   │   │   │       ├── cfg-expr v0.20.11
+│   │   │   │       │   ├── smallvec v1.16.6
+│   │   │   │       │   └── target-lexicon v0.13.5
+│   │   │   │       ├── heck v0.5.0
+│   │   │   │       ├── pkg-config v0.3.34
+│   │   │   │       ├── toml v1.2.3+spec-1.1.0
+│   │   │   │       │   ├── serde_spanned v1.1.3
+│   │   │   │       │   ├── toml_datetime v1.1.3+spec-1.1.0
+│   │   │   │       │   ├── toml_parser v1.1.7+spec-1.1.0
+│   │   │   │       │   │   └── winnow v1.0.5
+│   │   │   │       │   └── winnow v1.0.5
+│   │   │   │       └── version-compare v0.2.1
+│   │   │   └── libc v0.2.191
+│   │   │   [build-dependencies]
+│   │   │   └── system-deps v7.0.8 (*)
+│   │   ├── glib v0.21.5
+│   │   │   ├── bitflags v2.13.2
+│   │   │   ├── futures-channel v0.3.34
+│   │   │   │   └── futures-core v0.3.34
+│   │   │   ├── futures-core v0.3.34
+│   │   │   ├── futures-executor v0.3.34
+│   │   │   │   ├── futures-core v0.3.34
+│   │   │   │   ├── futures-task v0.3.34
+│   │   │   │   └── futures-util v0.3.34
+│   │   │   │       ├── futures-core v0.3.34
+│   │   │   │       ├── futures-macro v0.3.34 (proc-macro)
+│   │   │   │       │   ├── proc-macro2 v1.0.107 (*)
+│   │   │   │       │   ├── quote v1.0.47 (*)
+│   │   │   │       │   └── syn v3.0.10 (*)
+│   │   │   │       ├── futures-task v0.3.34
+│   │   │   │       ├── pin-project-lite v0.2.19
+│   │   │   │       └── slab v0.4.12
+│   │   │   ├── futures-task v0.3.34
+│   │   │   ├── futures-util v0.3.34 (*)
+│   │   │   ├── gio-sys v0.21.5
+│   │   │   │   ├── glib-sys v0.21.5 (*)
+│   │   │   │   ├── gobject-sys v0.21.5
+│   │   │   │   │   ├── glib-sys v0.21.5 (*)
+│   │   │   │   │   └── libc v0.2.191
+│   │   │   │   │   [build-dependencies]
+│   │   │   │   │   └── system-deps v7.0.8 (*)
+│   │   │   │   └── libc v0.2.191
+│   │   │   │   [build-dependencies]
+│   │   │   │   └── system-deps v7.0.8 (*)
+│   │   │   ├── glib-macros v0.21.5 (proc-macro)
+│   │   │   │   ├── heck v0.5.0
+│   │   │   │   ├── proc-macro-crate v3.5.0
+│   │   │   │   │   └── toml_edit v0.25.21+spec-1.1.0
+│   │   │   │   │       ├── indexmap v2.15.0
+│   │   │   │   │       │   ├── equivalent v1.0.3
+│   │   │   │   │       │   └── hashbrown v0.17.2
+│   │   │   │   │       ├── toml_datetime v1.1.3+spec-1.1.0
+│   │   │   │   │       ├── toml_parser v1.1.7+spec-1.1.0 (*)
+│   │   │   │   │       └── winnow v1.0.5
+│   │   │   │   ├── proc-macro2 v1.0.107 (*)
+│   │   │   │   ├── quote v1.0.47 (*)
+│   │   │   │   └── syn v2.0.119 (*)
+│   │   │   ├── glib-sys v0.21.5 (*)
+│   │   │   ├── gobject-sys v0.21.5 (*)
+│   │   │   ├── libc v0.2.191
+│   │   │   ├── memchr v2.8.4
+│   │   │   └── smallvec v1.16.6
+│   │   └── libc v0.2.191
+│   ├── field-offset v0.3.6
+│   │   └── memoffset v0.9.1
+│   │       [build-dependencies]
+│   │       └── autocfg v1.5.2
+│   │   [build-dependencies]
+│   │   └── rustc_version v0.4.1
+│   │       └── semver v1.0.28
+│   ├── futures-channel v0.3.34 (*)
+│   ├── gdk-pixbuf v0.21.5
+│   │   ├── gdk-pixbuf-sys v0.21.5
+│   │   │   ├── gio-sys v0.21.5 (*)
+│   │   │   ├── glib-sys v0.21.5 (*)
+│   │   │   ├── gobject-sys v0.21.5 (*)
+│   │   │   └── libc v0.2.191
+│   │   │   [build-dependencies]
+│   │   │   └── system-deps v7.0.8 (*)
+│   │   ├── gio v0.21.5
+│   │   │   ├── futures-channel v0.3.34 (*)
+│   │   │   ├── futures-core v0.3.34
+│   │   │   ├── futures-io v0.3.34
+│   │   │   ├── futures-util v0.3.34 (*)
+│   │   │   ├── gio-sys v0.21.5 (*)
+│   │   │   ├── glib v0.21.5 (*)
+│   │   │   ├── libc v0.2.191
+│   │   │   ├── pin-project-lite v0.2.19
+│   │   │   └── smallvec v1.16.6
+│   │   ├── glib v0.21.5 (*)
+│   │   └── libc v0.2.191
+│   ├── gdk4 v0.10.3
+│   │   ├── cairo-rs v0.21.5 (*)
+│   │   ├── gdk-pixbuf v0.21.5 (*)
+│   │   ├── gdk4-sys v0.10.3
+│   │   │   ├── cairo-sys-rs v0.21.5 (*)
+│   │   │   ├── gdk-pixbuf-sys v0.21.5 (*)
+│   │   │   ├── gio-sys v0.21.5 (*)
+│   │   │   ├── glib-sys v0.21.5 (*)
+│   │   │   ├── gobject-sys v0.21.5 (*)
+│   │   │   ├── libc v0.2.191
+│   │   │   └── pango-sys v0.21.5
+│   │   │       ├── glib-sys v0.21.5 (*)
+│   │   │       ├── gobject-sys v0.21.5 (*)
+│   │   │       └── libc v0.2.191
+│   │   │       [build-dependencies]
+│   │   │       └── system-deps v7.0.8 (*)
+│   │   │   [build-dependencies]
+│   │   │   ├── pkg-config v0.3.34
+│   │   │   └── system-deps v7.0.8 (*)
+│   │   ├── gio v0.21.5 (*)
+│   │   ├── glib v0.21.5 (*)
+│   │   ├── libc v0.2.191
+│   │   └── pango v0.21.5
+│   │       ├── gio v0.21.5 (*)
+│   │       ├── glib v0.21.5 (*)
+│   │       ├── libc v0.2.191
+│   │       └── pango-sys v0.21.5 (*)
+│   ├── gio v0.21.5 (*)
+│   ├── glib v0.21.5 (*)
+│   ├── graphene-rs v0.21.5
+│   │   ├── glib v0.21.5 (*)
+│   │   ├── graphene-sys v0.21.5
+│   │   │   ├── glib-sys v0.21.5 (*)
+│   │   │   └── libc v0.2.191
+│   │   │   [build-dependencies]
+│   │   │   ├── pkg-config v0.3.34
+│   │   │   └── system-deps v7.0.8 (*)
+│   │   └── libc v0.2.191
+│   ├── gsk4 v0.10.3
+│   │   ├── cairo-rs v0.21.5 (*)
+│   │   ├── gdk4 v0.10.3 (*)
+│   │   ├── glib v0.21.5 (*)
+│   │   ├── graphene-rs v0.21.5 (*)
+│   │   ├── gsk4-sys v0.10.3
+│   │   │   ├── cairo-sys-rs v0.21.5 (*)
+│   │   │   ├── gdk4-sys v0.10.3 (*)
+│   │   │   ├── glib-sys v0.21.5 (*)
+│   │   │   ├── gobject-sys v0.21.5 (*)
+│   │   │   ├── graphene-sys v0.21.5 (*)
+│   │   │   ├── libc v0.2.191
+│   │   │   └── pango-sys v0.21.5 (*)
+│   │   │   [build-dependencies]
+│   │   │   └── system-deps v7.0.8 (*)
+│   │   ├── libc v0.2.191
+│   │   └── pango v0.21.5 (*)
+│   ├── gtk4-macros v0.10.3 (proc-macro)
+│   │   ├── proc-macro-crate v3.5.0 (*)
+│   │   ├── proc-macro2 v1.0.107 (*)
+│   │   ├── quote v1.0.47 (*)
+│   │   └── syn v2.0.119 (*)
+│   ├── gtk4-sys v0.10.3
+│   │   ├── cairo-sys-rs v0.21.5 (*)
+│   │   ├── gdk-pixbuf-sys v0.21.5 (*)
+│   │   ├── gdk4-sys v0.10.3 (*)
+│   │   ├── gio-sys v0.21.5 (*)
+│   │   ├── glib-sys v0.21.5 (*)
+│   │   ├── gobject-sys v0.21.5 (*)
+│   │   ├── graphene-sys v0.21.5 (*)
+│   │   ├── gsk4-sys v0.10.3 (*)
+│   │   ├── libc v0.2.191
+│   │   └── pango-sys v0.21.5 (*)
+│   │   [build-dependencies]
+│   │   └── system-deps v7.0.8 (*)
+│   ├── libc v0.2.191
+│   └── pango v0.21.5 (*)
+├── serde v1.0.230 (*)
+├── toml v0.9.12+spec-1.1.0
+│   ├── serde_core v1.0.230
+│   ├── serde_spanned v1.1.3
+│   │   └── serde_core v1.0.230
+│   ├── toml_datetime v0.7.5+spec-1.1.0
+│   │   └── serde_core v1.0.230
+│   ├── toml_parser v1.1.7+spec-1.1.0
+│   │   └── winnow v1.0.5
+│   ├── toml_writer v1.2.0+spec-1.1.0
+│   └── winnow v0.7.15
+├── vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core) (*)
+└── vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage)
+    ├── rusqlite v0.37.0
+    │   ├── bitflags v2.13.2
+    │   ├── fallible-iterator v0.3.0
+    │   ├── fallible-streaming-iterator v0.1.9
+    │   ├── hashlink v0.10.0
+    │   │   └── hashbrown v0.15.5
+    │   │       └── foldhash v0.1.5
+    │   ├── libsqlite3-sys v0.35.0
+    │   │   [build-dependencies]
+    │   │   ├── pkg-config v0.3.34
+    │   │   └── vcpkg v0.2.15
+    │   └── smallvec v1.16.6
+    ├── serde v1.0.230 (*)
+    ├── serde_json v1.0.157 (*)
+    └── vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core) (*)
+
+vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage) (*)

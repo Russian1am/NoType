@@ -1,0 +1,37 @@
+* {transition:none;animation:none;}
+window, popover contents, dropdown popover listview {
+  background:@background@; color:@foreground@; font: 15px Sans;
+}
+button, entry, dropdown button {
+  background:@panel@; color:@foreground@; box-shadow:none; text-shadow:none;
+  border:1px solid @border@; border-radius:8px; padding:7px 12px;
+}
+entry:focus, button:focus-visible, button:hover {border-color:@accent@;color:@accent@;}
+entry.hex { font:14px monospace; }
+entry.invalid {color:@error@;border-color:@error@;}
+button.primary, .segments button.selected, check:checked, dropdown row:selected, selection {
+  color:@on_accent@; background:@accent@; border-color:@accent@;font-weight:bold;
+}
+.brand {font-size:32px;font-weight:800;letter-spacing:-0.8px;}
+.mark1 {color:@logo_a@;} .mark2 {color:@logo_b@;} .mark3 {color:@logo_c@;}
+.dim {color:@muted@;font-size:14px;}
+.number {font:bold 20px monospace;color:@metrics@;}
+.tag {color:@accent@;}
+.key {font:bold 16px monospace;background:@key@;border:1px solid @border@;border-bottom-width:3px;border-radius:8px;min-width:42px;min-height:38px;}
+.f0 {color:@pinky@;} .f1 {color:@ring@;} .f2 {color:@middle@;} .f3 {color:@index@;}
+.key.active {color:@on_accent@;background:@active_key@;border-color:@active_key@;}
+.key.hot {color:@heat_high@;border-color:@heat_high@;} .key.cold {color:@heat_low@;}
+progressbar trough {background:@border@;min-height:2px;min-width:2px;border:none;}
+progressbar progress {background:@progress@;min-height:2px;min-width:2px;border:none;}
+separator {background:@border@;}
+.deck {background:@panel@;border:1px solid @border@;border-radius:15px;padding:12px 14px;box-shadow:0 6px 16px alpha(black,0.12);}
+.segments {background:@inset@;border-radius:9px;padding:3px;}
+button.tool {border-color:transparent;background:transparent;color:@muted@;padding:6px 11px;font-size:15px;min-height:23px;border-radius:6px;}
+button.tool:hover, button.tool:focus-visible {color:@accent@;background:@inset@;}
+button.tool:focus-visible {border-color:@accent@;}
+button.selected {color:@accent@;border-color:alpha(@accent@,0.35);background:@selection@;}
+button.symbol {color:@foreground@;padding:6px 9px;}
+button.symbol:hover {color:@accent@;}
+button.swatch, colorbutton button {padding:2px;}
+entry.hex {padding:3px 8px;min-height:25px;}
+colorbutton button, colorbutton colorswatch {min-height:25px;min-width:30px;padding:1px;}

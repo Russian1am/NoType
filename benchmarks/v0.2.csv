@@ -1,0 +1,17 @@
+metric,p50,p95,p99
+corpus_open_ms,0.01823,0.03350,0.07765
+word_selection_us,137.94300,161.79500,260.51200
+sequence_selection_ms,1.97553,2.27346,2.70151
+learner_update_us,0.20500,0.21200,0.23400
+typing_state_update_us,0.36900,0.41300,1.94400
+sqlite_batch_insert_ms,0.19637,0.63642,4.63464
+binary_size_mib,1.22931,,
+idle_cpu_percent,0.000,0.000,0.000
+key_event_handler_p50_us,0.1910,0.2070,0.2070
+key_event_handler_p95_us,0.9140,1.0170,1.0170
+key_event_handler_p99_us,10.0560,88.4280,88.4280
+pss_mib,29.171,29.378,29.378
+rss_mib,31.145,31.348,31.348
+startup_to_first_draw_ms,75.7712,92.4894,92.4894
+startup_to_input_ready_ms,70.2377,87.0138,87.0138
+startup_to_window_ms,37.6929,55.2270,55.2270

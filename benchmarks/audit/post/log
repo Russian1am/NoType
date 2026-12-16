@@ -1,0 +1,40 @@
+System dependencies (debian), install manually if missing: apt install build-essential libgtk-4-dev libsqlite3-dev pkg-config
+/home/agent/.cargo/bin/cargo
+/home/agent/.cargo/bin/rustc
+rustc 1.100.1 (20ddd0171 2026-11-25)
+    Finished `release` profile [optimized] target(s) in 0.03s
+    Finished `release` profile [optimized] target(s) in 0.07s
+/workspace/NoType/target/release/vektortype
+   Compiling vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core)
+   Compiling vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage)
+    Finished `release` profile [optimized] target(s) in 10.09s
+metric,p50,p95,p99
+corpus_open_ms,0.00629,0.00780,0.03663
+word_selection_us,78.70600,147.77100,274.77400
+sequence_selection_ms,0.73878,1.07582,1.65733
+learner_update_us,0.16700,0.19800,0.31200
+typing_state_update_us,0.32000,0.44800,1.97300
+sqlite_batch_insert_ms,0.18704,0.71666,5.09675
+db_open_and_load_10000_ms,0.25215,0.65902,0.78726
+db_open_and_load_100000_ms,0.23594,0.38675,0.95773
+db_open_and_load_1000000_ms,0.25522,0.61018,0.84561
+db_open_and_load_10000000_ms,0.40744,1.57601,2.32832
+binary_size_mib,1.25623,,
+idle_cpu_percent,0.000,0.000,0.000
+key_event_handler_p50_us,0.1850,0.2210,0.2210
+key_event_handler_p95_us,0.8160,1.0130,1.0130
+key_event_handler_p99_us,10.3630,75.9770,75.9770
+pss_mib,28.768,29.295,29.295
+rss_mib,30.746,31.273,31.273
+startup_to_first_draw_ms,79.8958,134.2869,134.2869
+startup_to_input_ready_ms,71.7959,128.1910,128.1910
+startup_to_window_ms,38.6662,83.6838,83.6838
+   Compiling vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core)
+    Finished `bench` profile [optimized] target(s) in 11.92s
+     Running benches/selection.rs (target/release/build/vektortype-core/1b25318525c399d8/out/selection-1b25318525c399d8)
+Benchmarking adaptive_14
+Benchmarking adaptive_14: Analyzing
+adaptive_14             time:   [160.05 µs 160.15 µs 160.18 µs]
+                        change: [-3.3211% -1.4676% +0.4568%] (p = 0.70 > 0.05)
+                        No change in performance detected.
+
