@@ -16,7 +16,7 @@ for lang in en ru; do
         break
     fi
 done
-cargo build --locked --release -p vektortype-desktop --bin vektortype "${flags[@]}"
-app="${CARGO_TARGET_DIR:-target}/release/vektortype"
+cargo build --locked --release -p notype-desktop --bin notype "${flags[@]}"
+app="${CARGO_TARGET_DIR:-target}/release/notype"
 test -x "$app"
 realpath "$app"

@@ -1,0 +1,10 @@
+[package]
+name="notype-storage"
+version="0.1.0"
+edition="2024"
+
+[dependencies]
+notype-core.workspace=true
+rusqlite="0.37"
+serde.workspace=true
+serde_json="1"

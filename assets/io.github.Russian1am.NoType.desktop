@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NoType
+Comment=Touch typing practice
+Comment[ru]=Тренажёр слепой печати
+Exec=notype
+Icon=io.github.Russian1am.NoType
+StartupWMClass=io.github.Russian1am.NoType
+Categories=Education;Languages;
+Terminal=false

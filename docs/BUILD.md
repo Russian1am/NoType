@@ -19,10 +19,14 @@ pacman -S base-devel gtk4 sqlite pkgconf
 | ./build.sh --offline | Переносимая release-сборка без загрузки crates |
 | ./build.sh --native | LLVM target-cpu=native для данной машины |
 | ./run.sh --build | Принудительное обращение к Cargo и запуск |
-| ./target/release/vektortype | Прямой запуск с обычным выбором рендерера GTK |
+| ./target/release/notype | Прямой запуск с обычным выбором рендерера GTK |
 | ./profile.sh run | Профиль profiling с символами |
 | ./profile.sh memory --benchmark | Разовый анализ heaptrack в изолированной базе |
 | ./profile.sh cpu --benchmark | perf record с DWARF при разрешённых системных счётчиках |
 | ./profile.sh flame --benchmark | cargo-flamegraph и perf |
 
 Профилирование по умолчанию запускает бинарник напрямую. Для сравнения с run.sh экспортируйте GSK_RENDERER=cairo и GDK_DISABLE=gl,vulkan. Не переносите бинарник native на процессор с другим набором инструкций. Переменная CARGO_TARGET_DIR поддерживается всеми скриптами. Если pkg-config не видит gtk4 или sqlite3, проверьте -dev пакеты и PKG_CONFIG_PATH. При ограниченной RAM используйте CARGO_BUILD_JOBS=1.
+
+## Установка в меню Ubuntu
+
+Выполните `./install.sh` из рабочей копии. Скрипту нужен Python 3 для экранирования пути в desktop-файле. Он устанавливает программу и словари в `$XDG_DATA_HOME/notype/app`, SVG в `icons/hicolor/scalable/apps` и ярлык io.github.Russian1am.NoType.desktop в `applications` относительно того же каталога данных. По умолчанию используется `~/.local/share`. Права администратора для установки приложения не нужны. Повторный запуск обновляет программу. Пользовательские файлы в `notype/corpus` имеют приоритет.

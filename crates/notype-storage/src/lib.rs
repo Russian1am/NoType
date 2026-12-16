@@ -1,0 +1,394 @@
+mod runs;
+use notype_core::{
+    Mode,
+    learner::{Model, Skill},
+    typing::{Event, Metrics, Progress, Session},
+};
+pub use runs::{Details, Parameters, Run, runs};
+use rusqlite::{Connection, OptionalExtension, Result, params};
+use std::{
+    path::Path,
+    sync::mpsc::{self, SyncSender, TrySendError},
+    thread,
+};
+pub fn open(path: &Path, full: bool) -> Result<Connection> {
+    let db = Connection::open(path)?;
+    db.busy_timeout(std::time::Duration::from_secs(3))?;
+    db.execute_batch("PRAGMA journal_mode=WAL;PRAGMA foreign_keys=ON;PRAGMA cache_size=-2048;PRAGMA wal_autocheckpoint=500;")?;
+    db.pragma_update(None, "synchronous", if full { "FULL" } else { "NORMAL" })?;
+    let version = db.pragma_query_value(None, "user_version", |r| r.get::<_, i32>(0))?;
+    match version {
+        0 => {
+            db.execute_batch(include_str!("schema.sql"))?;
+            db.execute_batch(include_str!("resume.sql"))?
+        }
+        1 => db.execute_batch(include_str!("resume.sql"))?,
+        2 | 3 => (),
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    }
+    if version < 3 {
+        db.execute_batch(include_str!("runs.sql"))?;
+    }
+    Ok(db)
+}
+pub fn load(db: &Connection, p: u8) -> Result<Model> {
+    let mut m = Model::default();
+    let mut stmt = db.prepare(
+        "SELECT gram,n,errors,mean,variance,last,fixes FROM skill_states WHERE profile=?",
+    )?;
+    for row in stmt.query_map([p], |r| {
+        Ok((
+            r.get(0)?,
+            Skill {
+                n: r.get(1)?,
+                errors: r.get(2)?,
+                mean: r.get(3)?,
+                var: r.get(4)?,
+                last: r.get(5)?,
+                fixes: r.get(6)?,
+            },
+        ))
+    })? {
+        let (id, s) = row?;
+        m.skills.insert(id, s);
+    }
+    Ok(m)
+}
+pub fn reserve(db: &mut Connection, p: u8, name: &str) -> Result<usize> {
+    let tx = db.transaction()?;
+    let id = tx
+        .query_row(
+            "SELECT CAST(value AS INTEGER) FROM settings WHERE profile=? AND key=?",
+            params![p, name],
+            |r| r.get::<_, usize>(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    tx.execute(
+        "INSERT OR REPLACE INTO settings VALUES(?,?,?)",
+        params![p, name, id + 1],
+    )?;
+    tx.commit()?;
+    Ok(id)
+}
+fn hash(s: &str) -> u64 {
+    s.bytes()
+        .fold(0u64, |a, x| a.wrapping_mul(131).wrapping_add(x as u64))
+}
+pub fn cached(db: &Connection, p: u8) -> Result<Option<String>> {
+    let raw = db
+        .query_row(
+            "SELECT value FROM settings WHERE profile=? AND key='next1'",
+            [p],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?;
+    Ok(raw.and_then(|x| {
+        let (a, b) = x.split_once(' ')?;
+        (b.len() < 4096 && !b.is_empty() && a.parse().ok() == Some(hash(b))).then(|| b.to_owned())
+    }))
+}
+pub struct Resume {
+    pub id: i64,
+    pub started: i64,
+    pub state: Progress,
+}
+pub fn resume(db: &Connection, p: u8, mode: Mode) -> Result<Option<Resume>> {
+    let row = db
+        .query_row(
+            "SELECT s.id,s.started,r.state FROM resume r
+         JOIN sessions s ON s.id=r.session
+         WHERE r.slot=1 AND s.profile=? AND s.mode=? AND s.done=0 AND length(r.state)<1000000",
+            params![p, mode as usize],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, Vec<u8>>(2)?)),
+        )
+        .optional()?;
+    Ok(row.and_then(|(id, started, bytes)| {
+        let state: Progress = serde_json::from_slice(&bytes).ok()?;
+        state.valid().then_some(Resume { id, started, state })
+    }))
+}
+pub struct Batch {
+    pub profile: u8,
+    pub mode: Mode,
+    pub started: i64,
+    pub m: Metrics,
+    pub events: Vec<Event>,
+    pub skills: Vec<(u32, Skill)>,
+    pub finish: bool,
+    pub done: bool,
+    pub next: Option<String>,
+    pub progress: Option<Progress>,
+    pub details: Option<Details>,
+    pub committed: Option<mpsc::Sender<()>>,
+}
+impl Batch {
+    pub fn take(s: &mut Session, mode: Mode, started: i64, finish: bool) -> Self {
+        // Match the last 200 ms burst, without retaining an oversized backlog.
+        let capacity = s.events.len().clamp(32, 256);
+        let events = std::mem::replace(&mut s.events, Vec::with_capacity(capacity));
+        Self {
+            profile: s.ru as u8 + 2 * (mode == Mode::Retrain) as u8,
+            mode,
+            started,
+            m: s.m,
+            events,
+            skills: s.model.changes(),
+            finish,
+            done: s.complete(),
+            next: None,
+            committed: None,
+            details: (finish && s.complete()).then(|| Details::capture(s, mode != Mode::Free)),
+            progress: (!finish && mode != Mode::Free).then(|| s.checkpoint()),
+        }
+    }
+}
+pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Result<()> {
+    // Encode before taking SQLite's writer lock. The batch is already immutable.
+    let progress = b
+        .progress
+        .as_ref()
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let tx = db.transaction()?;
+    let p = b.profile;
+    let id = if let Some(i) = *current {
+        i
+    } else {
+        tx.execute("INSERT OR IGNORE INTO profiles VALUES(?)", [p])?;
+        tx.execute(
+            "INSERT INTO sessions(profile,mode,started) VALUES(?,?,?)",
+            params![p, b.mode as usize, b.started],
+        )?;
+        tx.last_insert_rowid()
+    };
+    let m = b.m;
+    let bins = m.bins.map(u32::to_le_bytes);
+    tx.prepare_cached(
+        "UPDATE sessions SET us=?,gross=?,net=?,cpm=?,first_pass=?,accuracy=?,
+         corrections=?,kspc=?,rhythm=?,fatigue=?,rollover=?,hold_us=?,done=?,chars=?,bins=?
+         WHERE id=?",
+    )?
+    .execute(params![
+        m.elapsed,
+        m.gross(),
+        m.net(),
+        m.cpm(),
+        m.first_pass(),
+        m.accuracy(),
+        m.corrections(),
+        m.kspc(),
+        m.consistency,
+        m.fatigue,
+        m.overlaps,
+        m.hold as f64 / m.releases.max(1) as f64,
+        b.done && b.finish,
+        m.correct,
+        bins.as_flattened(),
+        id,
+    ])?;
+    {
+        let mut stmt =
+            tx.prepare_cached("INSERT INTO keystroke_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        for e in &b.events {
+            let k = e.key;
+            stmt.execute(params![
+                id,
+                k.us,
+                k.physical,
+                k.logical,
+                k.ch.map(u32::from),
+                k.mods,
+                k.up,
+                e.at,
+                e.expected.map(u32::from),
+                e.repeat,
+                e.overlap,
+                e.interruption,
+                e.hold,
+                e.iki
+            ])?;
+        }
+        let mut stmt =
+            tx.prepare_cached("INSERT OR REPLACE INTO skill_states VALUES(?,?,?,?,?,?,?,?)")?;
+        for (g, s) in &b.skills {
+            stmt.execute(params![p, g, s.n, s.errors, s.mean, s.var, s.last, s.fixes])?;
+        }
+    }
+    if let Some(bytes) = progress {
+        tx.prepare_cached("INSERT OR REPLACE INTO resume(slot,session,state) VALUES(1,?,?)")?
+            .execute(params![id, bytes])?;
+    } else {
+        tx.prepare_cached("DELETE FROM resume WHERE slot=1")?
+            .execute([])?;
+    }
+    if let Some(details) = &b.details {
+        details.insert(&tx, id)?;
+    }
+    if b.finish {
+        let transfer = b.done && b.mode == Mode::Transfer;
+        let practice = b.done && !transfer && b.mode != Mode::Benchmark;
+        tx.execute("INSERT INTO daily_statistics VALUES(?,date(?,'unixepoch','localtime'),1,?,?,?,?,?,?)
+ON CONFLICT(profile,day) DO UPDATE SET blocks=blocks+1,us=us+excluded.us,chars=chars+excluded.chars,practice=practice+excluded.practice,practice_n=practice_n+excluded.practice_n,transfer=transfer+excluded.transfer,transfer_n=transfer_n+excluded.transfer_n",
+params![p,b.started,m.elapsed,m.correct,m.net()*practice as u8 as f64,practice,m.net()*transfer as u8 as f64,transfer])?;
+    }
+    if let Some(s) = &b.next {
+        tx.execute(
+            "INSERT OR REPLACE INTO settings VALUES(?,'next1',?)",
+            params![p, format!("{} {}", hash(s), s)],
+        )?;
+    }
+    tx.commit()?;
+    if let Some(signal) = &b.committed {
+        let _ = signal.send(());
+    }
+    *current = if b.finish { None } else { Some(id) };
+    Ok(())
+}
+pub fn prune(db: &Connection, days: u32) -> Result<usize> {
+    db.execute("DELETE FROM keystroke_events WHERE session IN (SELECT id FROM sessions WHERE started<unixepoch()-?*86400)",[days])
+}
+type Job = Box<Batch>;
+pub struct Worker {
+    tx: SyncSender<Job>,
+    handle: thread::JoinHandle<Result<()>>,
+}
+impl Worker {
+    pub fn start(db: Connection, days: u32) -> Self {
+        Self::continuing(db, days, None)
+    }
+    pub fn continuing(mut db: Connection, days: u32, session: Option<i64>) -> Self {
+        let (tx, rx) = mpsc::sync_channel::<Job>(16);
+        let handle = thread::spawn(move || {
+            let mut current = session;
+            for b in rx {
+                write(&mut db, &mut current, &b)?;
+            }
+            prune(&db, days)?;
+            Ok(())
+        });
+        Self { tx, handle }
+    }
+    pub fn sender(&self) -> SyncSender<Box<Batch>> {
+        self.tx.clone()
+    }
+    pub fn send(&self, b: Box<Batch>) -> Result<(), TrySendError<Box<Batch>>> {
+        self.tx.try_send(b)
+    }
+    pub fn close(self) -> Result<()> {
+        drop(self.tx);
+        self.handle
+            .join()
+            .map_err(|_| rusqlite::Error::UnwindingPanic)?
+    }
+}
+#[derive(Default)]
+pub struct Stats {
+    pub periods: [(i64, f64, i64); 3],
+    pub practice: f64,
+    pub transfer: f64,
+    pub history: Vec<[f64; 10]>,
+    pub bins: [u64; 8],
+}
+pub fn stats(db: &Connection, p: u8) -> Result<Stats> {
+    let mut s = Stats::default();
+    for (i, days) in [0, 6, 29].iter().enumerate() {
+        s.periods[i]=db.query_row("SELECT coalesce(sum(blocks),0),coalesce(sum(us),0)/60e6,coalesce(sum(chars),0) FROM daily_statistics WHERE profile=? AND day>=date('now','localtime',?)",params![p,format!("-{days} days")],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    }
+    (s.practice,s.transfer)=db.query_row("SELECT coalesce(sum(practice)/sum(practice_n),0),coalesce(sum(transfer)/sum(transfer_n),0) FROM daily_statistics WHERE profile=?",[p],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let mut q=db.prepare("SELECT net,cpm,first_pass,accuracy,rhythm,gross,kspc,hold_us,rollover,fatigue,bins FROM sessions WHERE profile=? ORDER BY id DESC LIMIT 30")?;
+    let mut rows = q.query([p])?;
+    while let Some(r) = rows.next()? {
+        let mut a = [0.; 10];
+        for (i, x) in a.iter_mut().enumerate() {
+            *x = r.get(i)?
+        }
+        s.history.push(a);
+        for (v, b) in s
+            .bins
+            .iter_mut()
+            .zip(r.get::<_, Vec<u8>>(10)?.as_chunks::<4>().0.iter())
+        {
+            *v += u32::from_le_bytes(*b) as u64
+        }
+    }
+    Ok(s)
+}
+pub fn backup(db: &Connection, path: &Path) -> Result<()> {
+    db.execute("VACUUM INTO ?", [path.to_string_lossy().as_ref()])?;
+    Ok(())
+}
+pub fn export(
+    db: &Connection,
+    out: &mut impl std::io::Write,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut stmt = db.prepare("SELECT * FROM sessions ORDER BY id")?;
+    let n = stmt.column_count() - 1;
+    writeln!(out, "{}", stmt.column_names()[..n].join(","))?;
+    let mut rows = stmt.query([])?;
+    while let Some(r) = rows.next()? {
+        for i in 0..n {
+            use rusqlite::types::ValueRef::*;
+            if i > 0 {
+                write!(out, ",")?
+            }
+            match r.get_ref(i)? {
+                Integer(x) => write!(out, "{x}")?,
+                Real(x) => write!(out, "{x}")?,
+                _ => (),
+            }
+        }
+        writeln!(out)?
+    }
+    Ok(())
+}
+impl Worker {
+    pub fn drain(&self, b: Box<Batch>) -> Result<()> {
+        self.tx.send(b).map_err(|_| rusqlite::Error::InvalidQuery)
+    }
+    pub fn failed(&self) -> bool {
+        self.handle.is_finished()
+    }
+}
+#[test]
+fn backpressure() {
+    let (tx, rx) = mpsc::sync_channel(1);
+    let worker = Worker {
+        tx,
+        handle: thread::spawn(move || {
+            drop(rx.recv().unwrap());
+            Ok(())
+        }),
+    };
+    let mut s = Session::new("test", false, Model::default());
+    let b = || {
+        Box::new(Batch::take(
+            &mut Session::new("test", false, Model::default()),
+            Mode::Adaptive,
+            1,
+            true,
+        ))
+    };
+    let (tx, _rx) = mpsc::sync_channel(1);
+    let blocked = Worker {
+        tx,
+        handle: thread::spawn(|| Ok(())),
+    };
+    blocked.send(b()).unwrap();
+    s.events.push(Event::default());
+    match blocked.send(Box::new(Batch::take(&mut s, Mode::Adaptive, 1, true))) {
+        Err(TrySendError::Full(b)) => {
+            assert_eq!(b.events.len(), 1);
+            worker.drain(b).unwrap()
+        }
+        _ => panic!(),
+    }
+    blocked.close().unwrap();
+    worker.close().unwrap()
+}
+
+pub fn copy_legacy(source: &Path, target: &Path) -> Result<()> {
+    let db = Connection::open_with_flags(source, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    backup(&db, target)
+}

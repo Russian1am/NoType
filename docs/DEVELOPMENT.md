@@ -4,12 +4,16 @@
 
 ```bash
 cargo fmt --all -- --check
+cargo check --locked
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --locked
 cargo build --release --locked
+GTK_A11Y=none GSK_RENDERER=cairo xvfb-run -a cargo test -p notype-desktop -- --ignored --test-threads=1
 ./tests/x11.sh
+./tests/runs.sh
+./tests/profiles.sh
 ```
 
-Последний сценарий требует xvfb, xauth, xdotool и sqlite3. Он создаёт отдельный X-сервер и временные XDG-каталоги. Не запускайте внутреннюю ветку --isolated в пользовательском сеансе. Для разработки интерфейса удобно запустить cargo build и target/debug/vektortype с временными XDG_DATA_HOME и XDG_CONFIG_HOME. Для сравнения скорости всегда возвращайтесь к release.
+Сценариям X11 нужны xvfb, xauth, xdotool и sqlite3. Каждый создаёт отдельный X-сервер и временные XDG-каталоги. Не запускайте внутреннюю ветку --isolated в пользовательском сеансе. Для разработки интерфейса удобно запустить cargo build и target/debug/notype с временными XDG_DATA_HOME и XDG_CONFIG_HOME. Для сравнения скорости всегда возвращайтесь к release.
 
 При добавлении режима сохраняйте числовые значения существующих Mode, изменяйте список названий для обоих языков и проверяйте правила изоляции модели. При изменении схемы добавляйте последовательную миграцию, тест на базе предыдущей версии и проверку сохранности агрегатов.
