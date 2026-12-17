@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+for n in 1 2 3 4 5 6; do
+if ((n%2)); then order="pre post"; else order="post pre"; fi
+for phase in $order; do
+"$W/$phase/measure" > "$W/$phase/pair$n.csv"
+done
+done

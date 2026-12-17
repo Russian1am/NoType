@@ -5,6 +5,43 @@ use crate::{
 use gtk::{glib, prelude::*};
 use notype_storage::{self as db, Run};
 
+// Mistakes are stored in scalar order. Pango needs byte offsets. Share
+// one pair of attributes across each contiguous stretch of mistakes.
+fn error_ranges<'a>(
+    text: &'a str,
+    positions: &'a [usize],
+) -> impl Iterator<Item = std::ops::Range<u32>> + 'a {
+    let mut offsets = text.char_indices().enumerate();
+    positions
+        .chunk_by(|a, b| a.checked_add(1) == Some(*b))
+        .filter_map(move |group| {
+            let first = group[0];
+            let (_, (start, ch)) = offsets.find(|(i, _)| *i == first)?;
+            let end = if group.len() == 1 {
+                start + ch.len_utf8()
+            } else {
+                let (_, (byte, last)) = offsets.nth(group.len() - 2)?;
+                byte + last.len_utf8()
+            };
+            Some(start as u32..end as u32)
+        })
+}
+
+#[test]
+fn unicode_error_ranges() {
+    let text = "Aёж🚀io";
+    assert_eq!(
+        error_ranges(text, &[1, 2, 3, 5]).collect::<Vec<_>>(),
+        [1..9, 10..11]
+    );
+    assert_eq!(
+        error_ranges(text, &[0, 2, 3, 4, 5]).collect::<Vec<_>>(),
+        [0..1, 3..11]
+    );
+    assert_eq!(error_ranges(text, &[]).count(), 0);
+    assert_eq!(error_ranges(text, &[usize::MAX]).count(), 0);
+}
+
 fn detail(parent: &gtk::Window, c: &Config, r: &Run) {
     let (win, body) = modal(parent, &r.date);
     let mode = modes(c).get(r.mode).copied().unwrap_or("—");
@@ -81,21 +118,18 @@ fn detail(parent: &gtk::Window, c: &Config, r: &Run) {
             let view = label(text, "run");
             let attrs = gtk::pango::AttrList::new();
             let error = crate::palette::resolved(c)[10];
-            for (i, (byte, ch)) in text.char_indices().enumerate() {
-                if d.mistakes.binary_search(&i).is_err() {
-                    continue;
-                }
+            for range in error_ranges(text, &d.mistakes) {
                 let mut attr = gtk::pango::AttrColor::new_foreground(
                     (error.red() * 65535.) as u16,
                     (error.green() * 65535.) as u16,
                     (error.blue() * 65535.) as u16,
                 );
-                attr.set_start_index(byte as u32);
-                attr.set_end_index((byte + ch.len_utf8()) as u32);
+                attr.set_start_index(range.start);
+                attr.set_end_index(range.end);
                 attrs.insert(attr);
                 let mut line = gtk::pango::AttrInt::new_underline(gtk::pango::Underline::Single);
-                line.set_start_index(byte as u32);
-                line.set_end_index((byte + ch.len_utf8()) as u32);
+                line.set_start_index(range.start);
+                line.set_end_index(range.end);
                 attrs.insert(line);
             }
             view.set_attributes(Some(&attrs));
@@ -154,7 +188,8 @@ pub fn show(parent: &gtk::Window, c: &Config) {
         );
         glib::spawn_future_local(async move {
             let result = gtk::gio::spawn_blocking(move || {
-                db::open(&dir("DATA").join("notype.db"), false).and_then(|db| db::runs(&db, id))
+                db::open(&dir("DATA").join("notype.db"), false)
+                    .and_then(|db| db::summaries(&db, id))
             })
             .await;
             let rows = match result {
@@ -184,10 +219,25 @@ pub fn show(parent: &gtk::Window, c: &Config) {
                 ));
                 button.add_css_class("tool");
                 let (parent, c) = (parent.clone(), c.clone());
-                button.connect_clicked(move |_| {
-                    if let Some(w) = parent.upgrade() {
-                        detail(&w, &c, &r)
-                    }
+                button.connect_clicked(move |btn| {
+                    let (parent, c, btn, id) = (parent.clone(), c.clone(), btn.clone(), r.id);
+                    btn.set_sensitive(false);
+                    glib::spawn_future_local(async move {
+                        let result = gtk::gio::spawn_blocking(move || {
+                            db::open(&dir("DATA").join("notype.db"), false)
+                                .and_then(|db| db::run(&db, id))
+                        })
+                        .await;
+                        btn.set_sensitive(true);
+                        if let Some(w) = parent.upgrade().filter(|w| w.is_visible()) {
+                            match result {
+                                Ok(Ok(run)) => detail(&w, &c, &run),
+                                _ => btn.set_label(
+                                    c.t("Ошибка чтения · повторить", "Read failed · retry"),
+                                ),
+                            }
+                        }
+                    });
                 });
                 list.append(&button);
             }

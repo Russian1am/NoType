@@ -27,22 +27,27 @@ struct Geometry {
 impl Geometry {
     fn new(obj: &TypingArea, session: &Session, width: i32, font: &str) -> Self {
         let scroll = obj.imp().options.get().scroll;
-        let mut range = 0..session.target.len();
-        if scroll == Scroll::Sentence {
-            range = segments(&session.target)
-                .into_iter()
-                .find(|r| r.contains(&session.m.pos) || r.end == session.target.len())
-                .unwrap_or(range);
-        }
-        let mut chars = session.target[range.clone()].to_vec();
-        if scroll == Scroll::Code {
-            for segment in segments(&chars) {
+        let range = if scroll == Scroll::Sentence {
+            let mut index = obj.imp().sentences.borrow_mut();
+            let parts = index.get_or_insert_with(|| segments(&session.target));
+            let pos = session.m.pos.min(session.target.len().saturating_sub(1));
+            let part = parts.partition_point(|r| r.end <= pos);
+            parts.get(part).cloned().unwrap_or(0..0)
+        } else {
+            0..session.target.len()
+        };
+        let chars = &session.target[range.clone()];
+        let text: String = if scroll == Scroll::Code {
+            let mut lines = chars.to_vec();
+            for segment in segments(chars) {
                 if segment.end < chars.len() {
-                    chars[segment.end - 1] = '\n';
+                    lines[segment.end - 1] = '\n';
                 }
             }
-        }
-        let text: String = chars.iter().collect();
+            lines.into_iter().collect()
+        } else {
+            chars.iter().collect()
+        };
         let layout = obj.create_pango_layout(Some(&text));
         layout.set_font_description(Some(&pango::FontDescription::from_string(font)));
         layout.set_wrap(pango::WrapMode::WordChar);
@@ -56,13 +61,47 @@ impl Geometry {
             .map(|(i, _)| i as i32)
             .chain([text.len() as i32])
             .collect();
-        let boxes: Vec<_> = offsets[..chars.len()]
-            .iter()
-            .map(|&at| {
-                let b = layout.index_to_pos(at);
-                Rect::new(px(b.x()), px(b.y()), px(b.width()).max(2.), px(b.height()))
-            })
-            .collect();
+        // Pango iterates in visual order. For complex clusters or reordered
+        // runs retain the logical cursor positions supplied by index_to_pos.
+        let mut iter = layout.iter();
+        let mut sequential = text.chars().all(|c| {
+            c.is_ascii()
+                || ('А'..='я').contains(&c)
+                || matches!(c, 'ё' | 'Ё' | '«' | '»' | '—' | '–' | '…' | '“' | '”' | '’')
+        });
+        let mut boxes = Vec::with_capacity(chars.len());
+        for pair in offsets.windows(2) {
+            let at = pair[0];
+            let b = if !sequential || iter.index() != at {
+                layout.index_to_pos(at)
+            } else if text.as_bytes()[at as usize] == b'\n'
+                || text.as_bytes().get(pair[1] as usize) == Some(&b'\n')
+            {
+                // next_cluster skips paragraph separators, next_char visits them.
+                let b = iter.char_extents();
+                sequential = iter.next_char();
+                b
+            } else {
+                let b = iter.cluster_extents().1;
+                sequential = iter.next_cluster();
+                let next = if sequential {
+                    iter.index()
+                } else {
+                    text.len() as i32
+                };
+                if next == pair[1] {
+                    b
+                } else {
+                    layout.index_to_pos(at)
+                }
+            };
+            boxes.push(Rect::new(
+                px(b.x()),
+                px(b.y()),
+                px(b.width()).max(2.),
+                px(b.height()),
+            ));
+        }
 
         let mut rows = Vec::new();
         let mut bottom = 0_f32;
@@ -255,6 +294,7 @@ mod imp {
         pub deck: glib::WeakRef<gtk::Box>,
         pub session: RefCell<Option<Session>>,
         pub(super) cache: RefCell<Option<Geometry>>,
+        pub(super) sentences: RefCell<Option<Vec<std::ops::Range<usize>>>>,
         pub font: RefCell<String>,
         pub colors: RefCell<Vec<RGBA>>,
         pub first: Cell<Option<Instant>>,
@@ -378,7 +418,8 @@ mod imp {
                 number.set_font_description(Some(&pango::FontDescription::from_string(
                     "Monospace 13",
                 )));
-                for (idx, (_, end)) in g.rows.iter().enumerate() {
+                let first = g.rows.partition_point(|(bottom, _)| bottom + y < top);
+                for (idx, (_, end)) in g.rows.iter().enumerate().skip(first) {
                     let b = g.boxes[end - 1];
                     if b.y() + y + b.height() < top {
                         continue;
@@ -442,7 +483,10 @@ mod imp {
                 }
                 i = j;
             }
-            if !s.complete() {
+            if s.complete() {
+                self.caret.borrow_mut().since = None;
+                self.pan.borrow_mut().since = None;
+            } else {
                 let forward = self.caret.borrow().end <= caret;
                 let caret = self.caret.borrow_mut().update(
                     caret,
@@ -530,6 +574,7 @@ impl TypingArea {
         let s = state.as_mut().unwrap();
         s.target.push(' ');
         s.target.extend(additional.chars());
+        self.imp().sentences.take();
         self.imp().cache.replace(None);
         self.update_property(&[gtk::accessible::Property::Label(
             &s.target.iter().collect::<String>(),
@@ -540,6 +585,7 @@ impl TypingArea {
         let text: String = s.target.iter().collect();
         self.update_property(&[gtk::accessible::Property::Label(&text)]);
         self.imp().session.replace(Some(s));
+        self.imp().sentences.take();
         self.imp().cache.replace(None);
         self.queue_draw()
     }
@@ -600,6 +646,36 @@ fn render_profiles_and_carets() {
     let enabled = settings.is_gtk_enable_animations();
     settings.set_gtk_enable_animations(false);
     for mode in crate::config::SCROLLS {
+        c.display.scroll = mode;
+        area.configure(c.display, false);
+        for sample in [
+            "Ёж. дома! for office if fi fl",
+            "а\nб\nтест",
+            "«Ёж» — “ёж”…",
+            "ab\n\ncd\n",
+            "اَلْعَرَبِيَّةُ",
+            "e\u{301} 🚀 abc",
+        ] {
+            area.set(Session::new(sample, true, Default::default()));
+            let state = area.imp().session.borrow();
+            for font in ["Monospace 24", "Sans 19"] {
+                let g = Geometry::new(&area, state.as_ref().unwrap(), 114, font);
+                for (&at, b) in g.offsets.iter().zip(&g.boxes) {
+                    let old = g.layout.index_to_pos(at);
+                    let scale = pango::SCALE as f32;
+                    assert_eq!(
+                        [b.x(), b.y(), b.width(), b.height()],
+                        [
+                            old.x() as f32 / scale,
+                            old.y() as f32 / scale,
+                            (old.width() as f32 / scale).max(2.),
+                            old.height() as f32 / scale
+                        ],
+                        "{sample:?} at {at} {mode:?} {font}"
+                    );
+                }
+            }
+        }
         for blind in [false, true] {
             c.display.scroll = mode;
             c.display.half = blind;

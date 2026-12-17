@@ -168,8 +168,7 @@ pub struct Session {
 impl Session {
     pub fn new(text: &str, ru: bool, mut model: Model) -> Self {
         let target: Vec<_> = text.chars().collect();
-        model.dirty.reserve(1024);
-        model.skills.reserve(256);
+        model.reserve_skills(256);
         Self {
             typed: Vec::with_capacity(target.len()),
             target,
@@ -278,11 +277,8 @@ impl Session {
                 m.correct -= (old == self.target[m.pos]) as u32;
                 m.fixes += 1;
                 let id = code(self.target[m.pos]) as u32;
-                if self.train
-                    && let Some(s) = self.model.skills.get_mut(&id)
-                {
-                    s.fixes += 1;
-                    self.model.dirty.push(id)
+                if self.train {
+                    self.model.record_fix(id);
                 }
                 m.elapsed = self.carry + key.us.saturating_sub(*self.start.get_or_insert(key.us))
             }

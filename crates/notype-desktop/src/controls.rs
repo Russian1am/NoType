@@ -2,9 +2,17 @@ use super::*;
 
 impl Practice {
     pub(super) fn persist(self: &Rc<Self>) {
+        self.revision.set(self.revision.get() + 1);
+        if !self.config_writing.replace(true) {
+            self.write_config();
+        }
+    }
+
+    // While a write is in flight the live Config is the pending value. Never
+    // queue an unbounded number of snapshots behind slow filesystem writes.
+    fn write_config(self: &Rc<Self>) {
+        let sequence = self.revision.get();
         let cfg = self.disk_config();
-        let sequence = self.revision.get() + 1;
-        self.revision.set(sequence);
         let lock = self.save_version.clone();
         let weak = Rc::downgrade(self);
         let task = gtk::gio::spawn_blocking(move || {
@@ -16,10 +24,17 @@ impl Practice {
             cfg.save().map_err(|e| e.to_string())
         });
         glib::spawn_future_local(async move {
-            if let Ok(Err(message)) = task.await
-                && let Some(p) = weak.upgrade()
-            {
-                p.hint.set_text(&message);
+            let result = task.await;
+            let Some(p) = weak.upgrade() else { return };
+            if p.revision.get() != sequence {
+                p.write_config();
+                return;
+            }
+            p.config_writing.set(false);
+            match result {
+                Ok(Ok(())) => (),
+                Ok(Err(message)) => p.hint.set_text(&message),
+                Err(_) => p.hint.set_text("NoType · settings writer failed"),
             }
         });
     }
@@ -189,11 +204,12 @@ impl Practice {
             .set_visible(c.metrics && mode != Mode::Benchmark);
         self.showing_metrics.set(None);
         let visible = (c.keyboard || mode == Mode::Learn) && mode != Mode::Benchmark;
-        if visible {
+        let ru = self.rules.get().ru;
+        if visible && self.keyboard.borrow().as_ref().is_none_or(|k| k.ru != ru) {
             if let Some(k) = self.keyboard.take() {
                 self.keyboard_slot.remove(&k.view);
             }
-            let k = Keyboard::new(self.rules.get().ru, None);
+            let k = Keyboard::new(ru, None);
             self.keyboard_slot.append(&k.view);
             self.keyboard.replace(Some(k));
             self.lit.set(None);

@@ -54,6 +54,7 @@ struct Practice {
     preparing: Cell<bool>,
     generation: Cell<u64>,
     revision: Cell<u64>,
+    config_writing: Cell<bool>,
     save_version: std::sync::Arc<std::sync::Mutex<u64>>,
     labels: [gtk::Label; 3],
     worker: RefCell<Option<db::Worker>>,
@@ -305,7 +306,7 @@ impl Practice {
             let mut binding = self.area.imp().session.borrow_mut();
             let s = binding.as_mut().unwrap();
             s.events = b.events;
-            s.model.dirty.extend(b.skills.into_iter().map(|v| v.0));
+            s.model.requeue(b.skills);
             self.hint.set_text("SQLite · save failed");
         }
     }
@@ -635,14 +636,81 @@ impl Practice {
         }
     }
 }
-fn run(mut config: Config, mut desired: Config, start: Instant, bench: bool) -> Result<()> {
+// A pending rule change must not displace the exercise already in progress.
+// Keep the decoded checkpoint so startup needs only one successful read.
+fn startup_rules(
+    c: &mut Config,
+    mut read: impl FnMut(&Config) -> Result<Option<db::Resume>>,
+) -> Result<(Config, Option<db::Resume>)> {
+    let unfinished = c.unfinished.take();
+    let mut desired = c.clone();
+    if let Some(rules) = unfinished {
+        c.set_rules(rules);
+    }
+    let mut saved = read(c)?;
+    if saved.is_none() && c.rules() != desired.rules() {
+        let profile = (c.profile(), c.mode);
+        c.set_rules(desired.rules());
+        if profile != (c.profile(), c.mode) {
+            saved = read(c)?;
+        }
+    }
+    if MODES[c.mode] == Mode::Free && saved.is_none() {
+        c.mode = Mode::Adaptive as usize;
+        saved = read(c)?;
+    }
+    if MODES[desired.mode] == Mode::Free && MODES[c.mode] != Mode::Free {
+        desired.mode = Mode::Adaptive as usize;
+    }
+    Ok((desired, saved))
+}
+
+#[test]
+fn pending_settings_reuse_checkpoint_and_fallback() {
+    let mut c = Config {
+        mode: Mode::Free as usize,
+        ..Config::default()
+    };
+    let mut pending = c.rules();
+    pending.mode = Mode::Learn as usize;
+    c.unfinished = Some(pending);
+    let mut calls = 0;
+    let (desired, saved) = startup_rules(&mut c, |_| {
+        calls += 1;
+        Ok(Some(db::Resume {
+            id: 7,
+            started: 1,
+            state: typing::Session::new("тест", true, Default::default()).checkpoint(),
+        }))
+    })
+    .unwrap();
+    assert_eq!(calls, 1);
+    assert_eq!(saved.unwrap().id, 7);
+    assert_eq!(c.rules(), pending);
+    assert_eq!(desired.mode, Mode::Adaptive as usize);
+    c.mode = Mode::Free as usize;
+    c.unfinished = Some(pending);
+    let mut tried = Vec::new();
+    let (desired, saved) = startup_rules(&mut c, |cfg| {
+        tried.push(MODES[cfg.mode]);
+        Ok(None)
+    })
+    .unwrap();
+    assert!(saved.is_none());
+    assert_eq!(tried, [Mode::Learn, Mode::Free, Mode::Adaptive]);
+    assert_eq!(desired.mode, c.mode);
+}
+
+fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     let c = &mut config;
-    let requested = c.mode;
     let path = dir("DATA").join("notype.db");
     let conn = db::open(&path, c.full_sync)?;
+    let (mut desired, saved) = startup_rules(c, |active| {
+        Ok(db::resume(&conn, active.profile(), MODES[active.mode])?)
+    })?;
+    let requested = c.mode;
     let m = db::load(&conn, c.profile())?;
     let mut sel = lesson::selector(c, &m);
-    let saved = db::resume(&conn, c.profile(), MODES[c.mode])?;
     let mut resume_id = None;
     let mut started = now();
     let mut offset = 0;
@@ -803,6 +871,7 @@ fn run(mut config: Config, mut desired: Config, start: Instant, bench: bool) -> 
         preparing: Cell::new(false),
         generation: Cell::new(0),
         revision: Cell::new(0),
+        config_writing: Cell::new(false),
         save_version: Default::default(),
         labels,
         area,
@@ -963,7 +1032,7 @@ fn main() -> Result<()> {
     } else {
         None
     };
-    let mut c = Config::load()?;
+    let c = Config::load()?;
     if let Some(cmd) = args.get(1)
         && !bench
     {
@@ -983,25 +1052,5 @@ fn main() -> Result<()> {
     glib::set_application_name("NoType");
     let theme = gtk::IconTheme::for_display(&gdk::Display::default().unwrap());
     theme.add_search_path("assets/icons");
-    let mut desired = c.clone();
-    if let Some(r) = c.unfinished.take() {
-        let mut active = c.clone();
-        active.set_rules(r);
-        let db = db::open(&dir("DATA").join("notype.db"), c.full_sync)?;
-        if db::resume(&db, active.profile(), MODES[active.mode])?.is_some() {
-            c = active;
-        }
-    }
-    desired.unfinished = None;
-    if desired.mode == 12 && c.mode != 12 {
-        desired.mode = 0;
-    }
-    if MODES[c.mode] == Mode::Free {
-        let db = db::open(&dir("DATA").join("notype.db"), c.full_sync)?;
-        if db::resume(&db, c.profile(), MODES[c.mode])?.is_none() {
-            c.mode = 0;
-            desired.mode = 0;
-        }
-    }
-    run(c, desired, start, bench)
+    run(c, start, bench)
 }

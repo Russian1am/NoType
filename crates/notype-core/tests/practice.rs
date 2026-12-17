@@ -48,7 +48,7 @@ fn repeat_overlap_and_blur() {
     s.input(k, 1);
     assert_eq!(s.m.overlaps, 1);
     assert!(s.complete());
-    assert_eq!(s.model.skills[&97].n, 3);
+    assert_eq!(s.model.skills()[&97].n, 3);
 }
 #[test]
 fn indexed_drill() {
@@ -78,7 +78,7 @@ fn long_session() {
     }
     assert!(s.complete());
     assert_eq!(s.m.accuracy(), 1.);
-    assert_eq!(s.model.skills[&0x7374].n, 50000);
+    assert_eq!(s.model.skills()[&0x7374].n, 50000);
 }
 
 #[test]
@@ -105,8 +105,8 @@ fn first_error_survives_retries() {
     }
     assert_eq!(s.m.first_pass(), 0.5);
     assert_eq!(s.m.accuracy(), 1.);
-    assert_eq!(s.model.skills[&97].errors, 1);
-    assert_eq!(s.model.skills[&97].fixes, 2);
+    assert_eq!(s.model.skills()[&97].errors, 1);
+    assert_eq!(s.model.skills()[&97].fixes, 2);
     assert_eq!(s.m.hold, 40);
 }
 

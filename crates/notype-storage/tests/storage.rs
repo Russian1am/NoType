@@ -47,8 +47,8 @@ fn restart_and_prune() {
     db.execute("UPDATE settings SET value='bad cache'", [])
         .unwrap();
     assert!(cached(&db, 0).unwrap().is_none());
-    assert_eq!(load(&db, 0).unwrap().skills[&0x7374].n, 1);
-    assert!(load(&db, 1).unwrap().skills.is_empty());
+    assert_eq!(load(&db, 0).unwrap().skills()[&0x7374].n, 1);
+    assert!(load(&db, 1).unwrap().skills().is_empty());
     let stats = stats(&db, 0).unwrap();
     assert_eq!(stats.periods[0].0, 40);
     assert_eq!(stats.history.len(), 30);
@@ -135,7 +135,7 @@ fn migrate_resume_and_finish_once() {
         assert_eq!(db.query_row(sql, [], |r| r.get::<_, usize>(0)).unwrap(), 1)
     }
     assert_eq!(
-        load(&db, 1).unwrap().skills[&(notype_core::code('л') as u32)].n,
+        load(&db, 1).unwrap().skills()[&(notype_core::code('л') as u32)].n,
         1
     );
     drop(db);
@@ -157,7 +157,7 @@ fn corrupt_checkpoint_does_not_replace_skills() {
     write(&mut db, &mut None, &b).unwrap();
     db.execute("UPDATE resume SET state=x'FF'", []).unwrap();
     assert!(resume(&db, 0, Mode::Adaptive).unwrap().is_none());
-    assert_eq!(load(&db, 0).unwrap().skills[&116].n, 1);
+    assert_eq!(load(&db, 0).unwrap().skills()[&116].n, 1);
     assert!(
         Batch::take(&mut s, Mode::Free, 100, false)
             .progress
@@ -222,6 +222,22 @@ fn history_keeps_unicode_positions_and_respects_private_text() {
     }
     let history = runs(&db, i64::MAX).unwrap();
     assert_eq!(history.len(), 2);
+    let page = summaries(&db, i64::MAX).unwrap();
+    assert_eq!(page.len(), 2);
+    assert_eq!(summaries(&db, page[0].id).unwrap()[0].id, history[1].id);
+    assert!(summaries(&db, page[1].id).unwrap().is_empty());
+    assert!(
+        run(&db, page[0].id)
+            .unwrap()
+            .details
+            .unwrap()
+            .target
+            .is_none()
+    );
+    let selected = run(&db, page[1].id).unwrap();
+    assert_eq!(selected.date, page[1].date);
+    assert_eq!(selected.details.unwrap().mistakes, [2]);
+    assert!(run(&db, -1).is_err());
     assert!(history[0].details.as_ref().unwrap().target.is_none());
     let last = &history[1];
     let detail = last.details.as_ref().unwrap();

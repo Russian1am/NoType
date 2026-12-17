@@ -16,13 +16,14 @@ pub fn button(text: &str) -> gtk::Button {
 }
 pub struct Keyboard {
     pub view: Panel,
-    keys: Vec<(char, gtk::Label)>,
+    pub ru: bool,
+    keys: std::collections::HashMap<u8, gtk::Label>,
 }
 impl Keyboard {
     pub fn new(ru: bool, heat: Option<&Model>) -> Self {
         let view = Panel::new(Vertical, 6);
         view.set_halign(gtk::Align::Center);
-        let mut keys = Vec::new();
+        let mut keys = std::collections::HashMap::with_capacity(34);
         let rows = if ru {
             ["ёйцукенгшщзхъ", "фывапролджэ", "ячсмитьбю"]
         } else {
@@ -35,7 +36,7 @@ impl Keyboard {
                 let k = label(&ch.to_uppercase().to_string(), "key");
                 if let Some(m) = heat {
                     let s = m
-                        .skills
+                        .skills()
                         .get(&(code(ch) as u32))
                         .copied()
                         .unwrap_or_default();
@@ -61,7 +62,7 @@ impl Keyboard {
                     )
                 }
                 r.append(&k);
-                keys.push((ch, k))
+                keys.insert(code(ch), k);
             }
             view.append(&r)
         }
@@ -70,22 +71,20 @@ impl Keyboard {
             space.set_size_request(254, 30);
             space.set_halign(gtk::Align::Center);
             view.append(&space);
-            keys.push((' ', space));
+            keys.insert(code(' '), space);
         }
-        Self { view, keys }
+        Self { view, ru, keys }
     }
     pub fn light(&self, old: Option<char>, next: Option<char>) {
         let (old, next) = (old.map(code), next.map(code));
         if old == next {
             return;
         }
-        for (c, k) in &self.keys {
-            if old == Some(code(*c)) {
-                k.remove_css_class("active")
-            }
-            if next == Some(code(*c)) {
-                k.add_css_class("active")
-            }
+        if let Some(k) = old.and_then(|id| self.keys.get(&id)) {
+            k.remove_css_class("active")
+        }
+        if let Some(k) = next.and_then(|id| self.keys.get(&id)) {
+            k.add_css_class("active")
         }
     }
 }

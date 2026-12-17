@@ -102,7 +102,7 @@ INSERT INTO keystroke_events SELECT 1,x*1000,31,102,102,0,0,x,102,0,0,0,0,1000 F
             drop(conn);
             measure(&format!("db_open_and_load_{count}_ms"), 50, 1e3, || {
                 let db = db::open(&file, false).unwrap();
-                assert!(!db::load(&db, 1).unwrap().skills.is_empty());
+                assert!(!db::load(&db, 1).unwrap().skills().is_empty());
                 black_box(db::cached(&db, 1).unwrap());
             });
             conn = db::open(&file, false)?;

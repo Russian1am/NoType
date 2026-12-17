@@ -76,7 +76,7 @@ impl Selector {
             let (mut deficit, mut review, mut explore, mut risk, mut n, mut hit, mut jitter) =
                 (0., 0., 0., 0., 0., false, 0.);
             for g in grams(w.ids) {
-                let s = model.skills.get(&g).copied().unwrap_or_default();
+                let s = model.skills().get(&g).copied().unwrap_or_default();
                 deficit += s.deficit();
                 review += 1. - s.retention(now);
                 explore += 1. - s.confidence();

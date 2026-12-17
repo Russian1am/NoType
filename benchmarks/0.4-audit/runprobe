@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -eu
+out=$W/$1
+export CARGO_TARGET_DIR=$W/probetarget
+mkdir -p "$out/src"
+cp -r Cargo* crates assets tools "$out/src"
+(
+cd "$out/src"
+python3 "$W/instrument.py"
+cp "$W/scale.rs" crates/notype-storage/examples/
+if [[ $1 == post ]];then sed -i 's/notype_storage::runs/notype_storage::summaries/;s/m.skills.len()/m.skills().len()/' crates/notype-storage/examples/scale.rs;fi
+touch crates/*/src/*.rs
+cargo build --release --locked -p notype-desktop -p notype-storage --bin notype --example scale
+)
+cp "$CARGO_TARGET_DIR/release/notype" "$out/probe"
+"$CARGO_TARGET_DIR/release/examples/scale" > "$out/scale.tsv"
+export GTK_A11Y=none GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan WORDS=300 HZ_TICKS=$(getconf CLK_TCK)
+export XDG_CONFIG_HOME=$out/config XDG_DATA_HOME=$out/data XDG_CACHE_HOME=$out/cache XDG_STATE_HOME=$out/state
+GEOMETRY=1 xvfb-run -a "$out/probe" --benchmark >"$out/geometry.tsv"
+for i in 1 2 3; do
+timeout 30 xvfb-run -a "$out/probe" --benchmark > "$out/active$i.tsv"
+xvfb-run -a heaptrack -o "$out/mem$i" "$out/app" --benchmark
+heaptrack_print "$out"/mem$i* > "$out/heap$i.txt"
+done

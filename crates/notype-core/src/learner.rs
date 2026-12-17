@@ -31,10 +31,19 @@ impl Skill {
             .min(1.5)
     }
 }
+#[derive(Clone, Copy)]
+struct Focus {
+    best: Option<(u32, f32)>,
+    checked: usize,
+}
+
 #[derive(Default)]
 pub struct Model {
-    pub skills: HashMap<u32, Skill>,
-    pub dirty: Vec<u32>,
+    skills: HashMap<u32, Skill>,
+    dirty: Vec<u32>,
+    // Only the common adaptive query is cached. Model moves between the
+    // worker and the UI, it is never concurrently shared.
+    focus: std::cell::Cell<Option<Focus>>,
 }
 pub const CONTEXT: u32 = 1 << 24;
 fn right(c: char, ru: bool) -> bool {
@@ -55,7 +64,67 @@ pub fn gram(t: &[char], i: usize, len: usize) -> Option<u32> {
     }
     Some(g)
 }
+fn outranks((id, score): (u32, f32), (other, best): (u32, f32)) -> std::cmp::Ordering {
+    score.total_cmp(&best).then(id.cmp(&other))
+}
+
 impl Model {
+    pub fn skills(&self) -> &HashMap<u32, Skill> {
+        &self.skills
+    }
+
+    pub(crate) fn reserve_skills(&mut self, additional: usize) {
+        self.dirty.reserve(1024);
+        self.skills.reserve(additional);
+    }
+
+    pub fn restore_skill(&mut self, id: u32, skill: Skill) {
+        self.focus.take();
+        self.skills.insert(id, skill);
+    }
+
+    pub(crate) fn record_fix(&mut self, id: u32) {
+        if let Some(skill) = self.skills.get_mut(&id) {
+            skill.fixes += 1;
+            self.dirty.push(id);
+        }
+    }
+
+    /// Restore the dirty flags when the storage queue rejected an entire batch.
+    pub fn requeue(&mut self, batch: Vec<(u32, Skill)>) {
+        self.dirty.extend(batch.into_iter().map(|(id, _)| id));
+    }
+
+    // Reuse the persistence log instead of ranking on every keystroke.
+    // A falling maximum invalidates the cache. Only selection can rescan.
+    fn refreshed_focus(&self) -> Option<Focus> {
+        let mut focus = self.focus.get()?;
+        let pending = &self.dirty[focus.checked..];
+        if pending.len() > self.skills.capacity() {
+            return None;
+        }
+        for &id in pending {
+            if !(33..CONTEXT).contains(&id) {
+                continue;
+            }
+            let skill = self.skills[&id];
+            if skill.n < 4 {
+                continue;
+            }
+            let candidate = (id, skill.deficit());
+            if focus
+                .best
+                .is_none_or(|old| !outranks(candidate, old).is_lt())
+            {
+                focus.best = Some(candidate);
+            } else if focus.best.is_some_and(|old| old.0 == id) {
+                return None;
+            }
+        }
+        focus.checked = self.dirty.len();
+        Some(focus)
+    }
+
     pub fn observe(&mut self, id: u32, ok: bool, ms: f32, now: i64) {
         let s = self.skills.entry(id).or_default();
         s.n += 1;
@@ -70,7 +139,7 @@ impl Model {
                 s.var = 0.85 * (s.var + 0.15 * delta * delta)
             }
         }
-        self.dirty.push(id)
+        self.dirty.push(id);
     }
     pub fn learn(&mut self, t: &[char], i: usize, ok: bool, ms: f32, now: i64, ru: bool) {
         let c = t[i];
@@ -104,6 +173,20 @@ impl Model {
         }
     }
     pub fn weakest(&self, len: usize, min: u32) -> Option<u32> {
+        let best = if (len, min) == (0, 4) {
+            let focus = self.refreshed_focus().unwrap_or_else(|| Focus {
+                best: self.scan(len, min),
+                checked: self.dirty.len(),
+            });
+            self.focus.set(Some(focus));
+            focus.best
+        } else {
+            self.scan(len, min)
+        };
+        best.map(|(id, _)| id)
+    }
+
+    fn scan(&self, len: usize, min: u32) -> Option<(u32, f32)> {
         self.skills
             .iter()
             .filter(|&(&g, s)| {
@@ -113,10 +196,11 @@ impl Model {
                     && (len == 0 || (g.ilog2() / 8 + 1) as usize == len)
             })
             .map(|(&id, skill)| (id, skill.deficit()))
-            .max_by(|(a, x), (b, y)| x.total_cmp(y).then(a.cmp(b)))
-            .map(|(id, _)| id)
+            .max_by(|&a, &b| outranks(a, b))
     }
     pub fn changes(&mut self) -> Vec<(u32, Skill)> {
+        self.focus
+            .set(self.refreshed_focus().map(|f| Focus { checked: 0, ..f }));
         self.dirty.sort_unstable();
         self.dirty.dedup();
         self.dirty
@@ -160,4 +244,31 @@ fn keyboard_positions_match_both_layouts() {
             }
         }
     }
+}
+
+#[test]
+fn cached_focus_matches_scan_after_each_mutation() {
+    let mut m = Model::default();
+    assert_eq!(m.weakest(0, 4), None);
+    for i in 0..2000 {
+        let id = [32, 97, 98, 0x6162, 0x636465, CONTEXT + 97][i % 6];
+        m.observe(id, i % 7 != 0, (i % 19 * 12) as f32, i as i64);
+        if i % 17 == 0 {
+            m.record_fix(97);
+        }
+        if i % 13 == 0 {
+            let batch = m.changes();
+            if i % 26 == 0 {
+                m.requeue(batch);
+            }
+        }
+        if i % 5 == 0 {
+            continue;
+        }
+        assert_eq!(m.weakest(0, 4), m.scan(0, 4).map(|v| v.0));
+        assert_eq!(m.weakest(2, 1), m.scan(2, 1).map(|v| v.0));
+    }
+    let best = m.weakest(0, 4).unwrap();
+    m.restore_skill(best, Skill::default());
+    assert_ne!(m.weakest(0, 4), Some(best));
 }

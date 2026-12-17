@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -eu
+export GTK_A11Y=none GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan WORDS=300 GEOMETRY=1
+export XDG_CONFIG_HOME=$W/pconfig XDG_DATA_HOME=$W/pdata XDG_CACHE_HOME=$W/pcache XDG_STATE_HOME=$W/pstate
+for i in 1 2; do
+    if ((i%2)); then order="pre post"; else order="post pre"; fi
+    for phase in $order; do
+        "$W/$phase/probe" --benchmark > "$W/$phase/layout$i.tsv"
+    done
+done

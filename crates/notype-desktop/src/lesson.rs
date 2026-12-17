@@ -19,13 +19,13 @@ pub fn corpus(ru: bool) -> Corpus {
 pub fn selector(c: &Config, m: &Model) -> Selector {
     let mut sel = Selector::new(
         corpus(c.ru),
-        c.seed ^ m.skills.values().map(|s| s.n as u64).sum::<u64>(),
+        c.seed ^ m.skills().values().map(|s| s.n as u64).sum::<u64>(),
     );
     sel.mode = MODES[c.mode];
     sel.weights = c.weights;
     sel.limit = c.vocabulary;
     if sel.mode == Mode::Learn {
-        let keys = alphabet(c.ru);
+        let keys = positions(c.ru);
         let order = if c.ru {
             "столенкирвампудьязыхбгчйшжюцщэфъё"
         } else {
@@ -34,14 +34,15 @@ pub fn selector(c: &Config, m: &Model) -> Selector {
         let count = order
             .chars()
             .take_while(|&x| {
-                m.skills
+                m.skills()
                     .get(&(code(x) as u32))
                     .is_some_and(|s| s.n >= 10 && s.risk() < 0.03 && s.var.sqrt() < s.mean * 0.5)
             })
             .count();
-        sel.allowed = order.chars().take(count + 8).fold(0, |mask, x| {
-            mask | 1 << keys.chars().position(|ch| ch == x).unwrap()
-        });
+        sel.allowed = order
+            .chars()
+            .take(count + 8)
+            .fold(0, |mask, x| mask | 1 << keys[code(x) as usize]);
     }
     sel
 }

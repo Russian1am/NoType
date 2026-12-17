@@ -10,8 +10,8 @@ pub const EN: &str = "qwertyuiopasdfghjklzxcvbnm";
 pub fn alphabet(ru: bool) -> &'static str {
     if ru { RU } else { EN }
 }
-// Bit 63 is reserved by VTC1 for characters outside the keyboard alphabet.
-fn positions(ru: bool) -> &'static [u8; 256] {
+/// Bit 63 is reserved by VTC1 for characters outside the keyboard alphabet.
+pub fn positions(ru: bool) -> &'static [u8; 256] {
     use std::sync::LazyLock;
     static POSITIONS: LazyLock<[[u8; 256]; 2]> = LazyLock::new(|| {
         [EN, RU].map(|letters| {

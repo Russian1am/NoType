@@ -4,7 +4,7 @@ use notype_core::{
     learner::{Model, Skill},
     typing::{Event, Metrics, Progress, Session},
 };
-pub use runs::{Details, Parameters, Run, runs};
+pub use runs::{Details, Parameters, Run, Summary, run, runs, summaries};
 use rusqlite::{Connection, OptionalExtension, Result, params};
 use std::{
     path::Path,
@@ -50,7 +50,7 @@ pub fn load(db: &Connection, p: u8) -> Result<Model> {
         ))
     })? {
         let (id, s) = row?;
-        m.skills.insert(id, s);
+        m.restore_skill(id, s);
     }
     Ok(m)
 }

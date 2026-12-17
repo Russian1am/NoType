@@ -132,7 +132,7 @@ impl Corpus {
         }
         let (n, start, count) = (read(b, 8), read(b, 12), read(b, 16));
         if n == 0
-            || start < HEADER + n.checked_mul(ROW)?
+            || start < HEADER.checked_add(n.checked_mul(ROW)?)?
             || start.checked_add(count.checked_mul(12)?)? > b.len()
         {
             return None;
@@ -176,12 +176,17 @@ impl Corpus {
             return None;
         }
         let val = |i| f32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+        let frequency = val(a + 16);
+        let transfer = val(a + 20);
+        if !frequency.is_finite() || !transfer.is_finite() {
+            return None;
+        }
         Some(Word {
             text,
             ids,
             mask: u64::from_le_bytes(b[a + 8..a + 16].try_into().unwrap()),
-            frequency: val(a + 16),
-            transfer: val(a + 20),
+            frequency,
+            transfer,
             difficulty: b[a + 6] as f32 / 64.,
             punctuation: b[a + 7] != 0,
         })
@@ -215,6 +220,17 @@ impl Corpus {
 fn bounds() {
     let mut bytes = compile("тест мост", true).unwrap();
     assert!(Corpus::parse(Data::Built(bytes.clone()), false).is_none());
+    let mut invalid = bytes.clone();
+    invalid[HEADER + 16..HEADER + 20].copy_from_slice(&f32::NAN.to_le_bytes());
+    assert!(
+        Corpus::parse(Data::Built(invalid), true)
+            .unwrap()
+            .word(0)
+            .is_none()
+    );
+    let mut oversized = bytes.clone();
+    oversized[8..12].copy_from_slice(&(u32::MAX / ROW as u32).to_le_bytes());
+    assert!(Corpus::parse(Data::Built(oversized), true).is_none());
     bytes[HEADER..HEADER + 4].fill(255);
     assert!(
         Corpus::parse(Data::Built(bytes.clone()), true)

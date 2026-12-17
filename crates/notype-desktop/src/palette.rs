@@ -509,7 +509,9 @@ pub fn editor(
             {
                 title = field.text().trim().to_owned();
             }
-            while cfg.profiles.iter().any(|p| p.name == title) {
+            let taken: std::collections::HashSet<_> =
+                cfg.profiles.iter().map(|p| p.name.as_str()).collect();
+            while taken.contains(title.as_str()) {
                 n += 1;
                 title = format!("{base} {n}");
             }
