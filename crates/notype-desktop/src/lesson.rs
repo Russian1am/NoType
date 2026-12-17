@@ -4,7 +4,6 @@ use crate::{
     now,
 };
 use notype_core::{adaptive::Selector, corpus::Corpus, learner::Model, typing::Session, *};
-use notype_storage as db;
 pub fn corpus(ru: bool) -> Corpus {
     let file = if ru { "ru.vtc" } else { "en.vtc" };
     let local = std::env::current_exe()
@@ -183,6 +182,7 @@ pub fn create(
     sel: &mut Selector,
     reserve: &str,
     free: &str,
+    mut reserve_passage: impl FnMut(u8, &'static str) -> Result<usize>,
 ) -> Result<Session> {
     let mode = MODES[c.mode];
     let text = match mode {
@@ -210,9 +210,7 @@ pub fn create(
             snippets[sel.seed as usize % snippets.len()].to_owned()
         }
         Mode::Benchmark | Mode::Transfer => {
-            let mut conn = db::open(&dir("DATA").join("notype.db"), c.full_sync)?;
-            let id = db::reserve(
-                &mut conn,
+            let id = reserve_passage(
                 c.profile(),
                 if mode == Mode::Benchmark {
                     "test"
@@ -224,7 +222,7 @@ pub fn create(
                 // Never reuse a test passage, even when automatically advancing.
                 c.mode = 0;
                 *sel = selector(c, &m);
-                return create(c, m, sel, "", free);
+                return create(c, m, sel, "", free, reserve_passage);
             }
             passage(c.ru, mode == Mode::Benchmark, id)?
         }
@@ -285,7 +283,18 @@ mod tests {
                 std::fs::create_dir_all(dir("DATA")).unwrap();
                 let m = Model::default();
                 let mut sel = selector(&c, &m);
-                let s = create(&mut c, m, &mut sel, "", "Hello, мир!").unwrap();
+                let s = create(&mut c, m, &mut sel, "", "Hello, мир!", |_, name| {
+                    assert_eq!(
+                        name,
+                        if variant == &Mode::Benchmark {
+                            "test"
+                        } else {
+                            "transfer"
+                        }
+                    );
+                    Ok(0)
+                })
+                .unwrap();
                 assert!(!s.target.is_empty());
                 assert_eq!(s.train, !matches!(variant, Mode::Free | Mode::Benchmark));
                 if mode == 9 {
@@ -317,6 +326,7 @@ fn reserve_limit_punctuation_and_unicode_spaces() {
         &mut sel,
         " ёж  и кит сон раз два три лишнее ",
         "",
+        |_, _| unreachable!(),
     )
     .unwrap();
     assert_eq!(
@@ -325,6 +335,14 @@ fn reserve_limit_punctuation_and_unicode_spaces() {
     );
     assert_eq!(seed, sel.seed);
     c.mode = Mode::Free as usize;
-    let s = create(&mut c, s.model, &mut sel, "", " A\u{2003}е\u{301}  🦀 ").unwrap();
+    let s = create(
+        &mut c,
+        s.model,
+        &mut sel,
+        "",
+        " A\u{2003}е\u{301}  🦀 ",
+        |_, _| unreachable!(),
+    )
+    .unwrap();
     assert_eq!(s.target.iter().collect::<String>(), "A е\u{301} 🦀");
 }

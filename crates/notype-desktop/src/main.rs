@@ -470,6 +470,7 @@ impl Practice {
                 &mut sel,
                 if changed { "" } else { &reserve },
                 &free,
+                |profile, name| Ok(sender.reserve(profile, name)?),
             )
             .map_err(|e| e.to_string())?;
             if let Some(rx) = receipt {
@@ -704,7 +705,7 @@ fn pending_settings_reuse_checkpoint_and_fallback() {
 fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     let c = &mut config;
     let path = dir("DATA").join("notype.db");
-    let conn = db::open(&path, c.full_sync)?;
+    let mut conn = db::open(&path, c.full_sync)?;
     let (mut desired, saved) = startup_rules(c, |active| {
         Ok(db::resume(&conn, active.profile(), MODES[active.mode])?)
     })?;
@@ -738,7 +739,9 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
         } else {
             String::new()
         };
-        lesson::create(c, m, &mut sel, &reserve, &custom)?
+        lesson::create(c, m, &mut sel, &reserve, &custom, |profile, name| {
+            Ok(db::reserve(&mut conn, profile, name)?)
+        })?
     };
     let exhausted = requested != c.mode;
     if exhausted {
@@ -922,7 +925,6 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     {
         let p = p.clone();
         let parent = win.downgrade();
-        let main = main.clone();
         keys.connect_key_pressed(move |_, k, id, mods| {
             use glib::Propagation::*;
             let win = parent.upgrade().unwrap();
@@ -958,7 +960,7 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
                 gdk::Key::Escape => {
                     p.area.grab_focus();
                 }
-                gdk::Key::F4 if mods.contains(gdk::ModifierType::ALT_MASK) => main.quit(),
+                gdk::Key::F4 if mods.contains(gdk::ModifierType::ALT_MASK) => win.close(),
                 gdk::Key::Tab | gdk::Key::ISO_Left_Tab => return Proceed,
                 _ if !p.area.has_focus()
                     || mods.intersects(
@@ -988,10 +990,65 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
             }
         });
     }
+    let lock_notice = label(
+        "Database busy · Saving will resume automatically. Close other database editors.",
+        "warning",
+    );
+    lock_notice.set_visible(false);
+    lock_notice.set_valign(gtk::Align::Start);
+    lock_notice.set_wrap(true);
+    surface.add_overlay(&lock_notice);
+    let watch = {
+        let weak = Rc::downgrade(&p);
+        glib::timeout_add_seconds_local(1, move || {
+            let Some(p) = weak.upgrade() else {
+                return glib::ControlFlow::Break;
+            };
+            let busy = p
+                .worker
+                .borrow()
+                .as_ref()
+                .is_some_and(db::Worker::waiting_for_lock);
+            if lock_notice.is_visible() != busy {
+                lock_notice.set_visible(busy);
+            }
+            glib::ControlFlow::Continue
+        })
+    };
     {
         let main = main.clone();
-        win.connect_close_request(move |_| {
-            main.quit();
+        let weak = Rc::downgrade(&p);
+        win.connect_close_request(move |win| {
+            if weak.upgrade().is_some_and(|p| {
+                p.worker
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(db::Worker::waiting_for_lock)
+            }) {
+                let prompt = gtk::MessageDialog::builder()
+                    .transient_for(win)
+                    .modal(true)
+                    .destroy_with_parent(true)
+                    .title("Database busy")
+                    .text("NoType is still waiting to save")
+                    .secondary_text(
+                        "Close other database editors. Quitting now may lose unsaved progress.",
+                    )
+                    .build();
+                prompt.add_button("Keep waiting", gtk::ResponseType::Cancel);
+                prompt.add_button("Quit anyway", gtk::ResponseType::Accept);
+                prompt.set_default_response(gtk::ResponseType::Cancel);
+                let main = main.clone();
+                prompt.connect_response(move |prompt, response| {
+                    prompt.destroy();
+                    if response == gtk::ResponseType::Accept {
+                        main.quit();
+                    }
+                });
+                prompt.present();
+            } else {
+                main.quit();
+            }
             glib::Propagation::Stop
         });
     }
@@ -1006,6 +1063,8 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
         p.next();
     }
     main.run();
+    watch.remove();
+    p.worker.borrow_mut().as_mut().unwrap().begin_shutdown();
     if bench && p.samples.borrow().is_empty() {
         return Err("Benchmark window not rendered".into());
     }
@@ -1024,6 +1083,16 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     Ok(())
 }
 fn main() -> Result<()> {
+    start_app().map_err(|error| {
+        if db::is_locked(error.as_ref()) {
+            "NoType could not access the database. Close other database editors and retry. The latest changes may not have been saved.".into()
+        } else {
+            error
+        }
+    })
+}
+
+fn start_app() -> Result<()> {
     let start = Instant::now();
     let args: Vec<_> = env::args().collect();
     let bench = args.get(1).is_some_and(|s| s == "--benchmark");
@@ -1032,6 +1101,12 @@ fn main() -> Result<()> {
     } else {
         None
     };
+    // Exports and backups do not own an active exercise.
+    let _training = args
+        .get(1)
+        .is_none()
+        .then(config::lock_training)
+        .transpose()?;
     let c = Config::load()?;
     if let Some(cmd) = args.get(1)
         && !bench

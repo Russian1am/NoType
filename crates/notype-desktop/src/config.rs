@@ -137,6 +137,26 @@ pub fn dir(kind: &str) -> PathBuf {
         })
         .join("notype")
 }
+/// One GUI owns the resume slot, even across language/profile changes.
+/// Keep the descriptor open. Never unlink the inode while another process
+/// might be acquiring the lock. The kernel releases it on crash or exit.
+pub fn lock_training() -> crate::Result<fs::File> {
+    let data = dir("DATA");
+    fs::create_dir_all(&data)?;
+    let file = fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data.join("training.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => {
+            Err("NoType is already running with this database. Use the existing window.".into())
+        }
+        Err(fs::TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
 impl Config {
     pub fn load() -> crate::Result<Self> {
         for kind in ["DATA", "CONFIG", "STATE", "CACHE"] {

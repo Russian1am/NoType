@@ -5,10 +5,14 @@ use notype_core::{
     typing::{Event, Metrics, Progress, Session},
 };
 pub use runs::{Details, Parameters, Run, Summary, run, runs, summaries};
-use rusqlite::{Connection, OptionalExtension, Result, params};
+use rusqlite::{Connection, ErrorCode, OptionalExtension, Result, TransactionBehavior, params};
 use std::{
     path::Path,
-    sync::mpsc::{self, SyncSender, TrySendError},
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, SyncSender, TrySendError},
+    },
     thread,
 };
 pub fn open(path: &Path, full: bool) -> Result<Connection> {
@@ -55,7 +59,9 @@ pub fn load(db: &Connection, p: u8) -> Result<Model> {
     Ok(m)
 }
 pub fn reserve(db: &mut Connection, p: u8, name: &str) -> Result<usize> {
-    let tx = db.transaction()?;
+    // A deferred read followed by a write can fail with BUSY_SNAPSHOT
+    // immediately, even when busy_timeout is set. Lock before reading the ID.
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let id = tx
         .query_row(
             "SELECT CAST(value AS INTEGER) FROM settings WHERE profile=? AND key=?",
@@ -151,7 +157,7 @@ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Resul
         .map(serde_json::to_vec)
         .transpose()
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-    let tx = db.transaction()?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let p = b.profile;
     let id = if let Some(i) = *current {
         i
@@ -251,7 +257,7 @@ pub fn prune(db: &Connection, days: u32) -> Result<usize> {
 }
 /// Only performance data is erased. Keep user preferences and unseen-passage counters.
 pub fn reset_statistics(db: &mut Connection) -> Result<()> {
-    let tx = db.transaction()?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     tx.execute_batch(
         "DELETE FROM keystroke_events;
         DELETE FROM resume;
@@ -263,9 +269,43 @@ pub fn reset_statistics(db: &mut Connection) -> Result<()> {
     )?;
     tx.commit()
 }
+pub fn is_locked(error: &(dyn std::error::Error + 'static)) -> bool {
+    matches!(
+        error
+            .downcast_ref::<rusqlite::Error>()
+            .and_then(|e| e.sqlite_error_code()),
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
+    )
+}
+
+// The current job stays at the head of the queue. Retry only after SQLite
+// has rolled back, before acknowledging a commit. Dropping the owner on
+// shutdown bounds waiting even when another process never releases the DB.
+fn run_job<T>(
+    db: &mut Connection,
+    waiting: &Weak<AtomicBool>,
+    mut operation: impl FnMut(&mut Connection) -> Result<T>,
+) -> Result<T> {
+    loop {
+        let result = operation(db);
+        let Some(flag) = waiting.upgrade() else {
+            return result;
+        };
+        if !result.as_ref().is_err_and(|e| is_locked(e)) || !db.is_autocommit() {
+            flag.store(false, Ordering::Relaxed);
+            return result;
+        }
+        flag.store(true, Ordering::Relaxed);
+        drop(flag);
+        // SQLITE_LOCKED can bypass SQLite's busy timeout.
+        thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 enum Job {
     Save(Box<Batch>),
     Reset(mpsc::Sender<Result<()>>),
+    Reserve(u8, &'static str, mpsc::Sender<Result<usize>>),
 }
 pub struct Writer(SyncSender<Job>);
 impl Writer {
@@ -274,6 +314,15 @@ impl Writer {
             .send(Job::Save(b))
             .map_err(|_| rusqlite::Error::InvalidQuery)
     }
+    /// Reserve unseen passages on the same connection as saves and resets.
+    pub fn reserve(&self, profile: u8, name: &'static str) -> Result<usize> {
+        let (tx, rx) = mpsc::channel();
+        self.0
+            .send(Job::Reserve(profile, name, tx))
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        rx.recv().map_err(|_| rusqlite::Error::InvalidQuery)?
+    }
+
     /// Serialize a reset behind every previously queued autosave.
     pub fn reset(&self) -> Result<()> {
         let (tx, rx) = mpsc::channel();
@@ -284,6 +333,7 @@ impl Writer {
     }
 }
 pub struct Worker {
+    waiting: Option<Arc<AtomicBool>>,
     tx: SyncSender<Job>,
     handle: thread::JoinHandle<Result<()>>,
 }
@@ -293,13 +343,19 @@ impl Worker {
     }
     pub fn continuing(mut db: Connection, days: u32, session: Option<i64>) -> Self {
         let (tx, rx) = mpsc::sync_channel::<Job>(16);
+        let waiting = Arc::new(AtomicBool::new(false));
+        let active = Arc::downgrade(&waiting);
         let handle = thread::spawn(move || {
             let mut current = session;
             for job in rx {
                 match job {
-                    Job::Save(b) => write(&mut db, &mut current, &b)?,
+                    Job::Save(b) => run_job(&mut db, &active, |db| write(db, &mut current, &b))?,
+                    Job::Reserve(profile, name, reply) => {
+                        let result = run_job(&mut db, &active, |db| reserve(db, profile, name));
+                        let _ = reply.send(result);
+                    }
                     Job::Reset(reply) => {
-                        let result = reset_statistics(&mut db);
+                        let result = run_job(&mut db, &active, reset_statistics);
                         if result.is_ok() {
                             current = None;
                         }
@@ -310,7 +366,21 @@ impl Worker {
             prune(&db, days)?;
             Ok(())
         });
-        Self { tx, handle }
+        Self {
+            tx,
+            handle,
+            waiting: Some(waiting),
+        }
+    }
+    pub fn waiting_for_lock(&self) -> bool {
+        self.waiting
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    }
+
+    /// Call before a blocking final send, which could find the queue full.
+    pub fn begin_shutdown(&mut self) {
+        self.waiting.take();
     }
     pub fn sender(&self) -> Writer {
         Writer(self.tx.clone())
@@ -322,7 +392,8 @@ impl Worker {
             _ => unreachable!("only save jobs are submitted here"),
         })
     }
-    pub fn close(self) -> Result<()> {
+    pub fn close(mut self) -> Result<()> {
+        self.begin_shutdown();
         drop(self.tx);
         self.handle
             .join()
@@ -401,6 +472,7 @@ impl Worker {
 fn backpressure() {
     let (tx, rx) = mpsc::sync_channel(1);
     let worker = Worker {
+        waiting: None,
         tx,
         handle: thread::spawn(move || {
             drop(rx.recv().unwrap());
@@ -418,6 +490,7 @@ fn backpressure() {
     };
     let (tx, _rx) = mpsc::sync_channel(1);
     let blocked = Worker {
+        waiting: None,
         tx,
         handle: thread::spawn(|| Ok(())),
     };
