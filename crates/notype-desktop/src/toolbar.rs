@@ -69,7 +69,7 @@ pub fn header(
 ) -> (Panel, gtk::Button) {
     let head = Panel::new(Horizontal, 12);
     head.set_halign(gtk::Align::Center);
-    head.set_margin_top(20);
+    head.set_margin_top(0);
     let logo = gtk::Image::from_icon_name("io.github.Russian1am.NoType");
     logo.set_pixel_size(42);
     head.append(&logo);
@@ -109,7 +109,7 @@ pub fn deck(
     }
     first.append(&segments);
     divider(&first);
-    let lang = tool(if c.ru { "Русский" } else { "English" }, c.mode == 0);
+    let lang = tool(if c.ru { "Russian" } else { "English" }, c.mode == 0);
     lang.set_tooltip_text(Some(c.t("Сменить язык печати", "Switch typing language")));
     action(&lang, c, change, |n| {
         n.ru = !n.ru;
@@ -119,6 +119,7 @@ pub fn deck(
     });
     first.append(&lang);
     for (title, i) in [
+        ("Full text", 13),
         (c.t("Тексты", "Quotes"), 6),
         (c.t("Слабые клавиши", "Weak keys"), 1),
         (c.t("Ритм", "Rhythm"), 4),
@@ -127,7 +128,7 @@ pub fn deck(
         action(&b, c, change, move |n| n.mode = i);
         first.append(&b)
     }
-    more.set_label(if [0, 1, 4, 6].contains(&c.mode) {
+    more.set_label(if [0, 1, 4, 6, 13].contains(&c.mode) {
         c.t("Ещё  ⌄", "More  ⌄")
     } else {
         more.add_css_class("selected");
@@ -137,13 +138,33 @@ pub fn deck(
     first.append(more);
 
     divider(&first);
-    let punct = tool("!?", c.mode == 0 && c.punctuation);
+    let punct = tool(
+        "!?",
+        if c.mode == 13 {
+            c.full.punctuation
+        } else {
+            c.mode == 0 && c.punctuation
+        },
+    );
     punct.set_tooltip_text(Some(c.t("Знаки препинания", "Punctuation")));
     action(&punct, c, change, |n| {
-        n.mode = 0;
-        n.punctuation = !n.punctuation
+        if n.mode == 13 {
+            n.full.punctuation = !n.full.punctuation;
+        } else {
+            n.mode = 0;
+            n.punctuation = !n.punctuation;
+        }
     });
     first.append(&punct);
+    let blind = icon(
+        "view-conceal-symbolic",
+        "Blind Mode · limit visible characters",
+    );
+    if c.display.half {
+        blind.add_css_class("selected");
+    }
+    action(&blind, c, change, |n| n.display.half = !n.display.half);
+    first.append(&blind);
     let kb = icon("input-keyboard-symbolic", c.t("Клавиатура", "Keyboard"));
     if c.keyboard {
         kb.add_css_class("selected")
@@ -225,6 +246,7 @@ pub fn deck(
         ("5k", 5000),
         ("10k", 10000),
         ("12k", 12000),
+        ("25k", 25000),
     ] {
         let b = tool(txt, c.vocabulary == limit);
         b.set_tooltip_text(Some(c.t("Размер словаря", "Word pool size")));
@@ -237,7 +259,52 @@ pub fn deck(
     first.set_halign(gtk::Align::Center);
     second.set_halign(gtk::Align::Center);
     deck.append(&first);
-    deck.append(&gtk::Separator::new(Horizontal));
-    deck.append(&second);
+    if c.mode != 13 {
+        deck.append(&gtk::Separator::new(Horizontal));
+        deck.append(&second);
+    }
     deck
+}
+
+pub fn full(c: &Rc<Config>, change: &Change) -> Panel {
+    let panel = Panel::new(Vertical, 5);
+    panel.add_css_class("deck");
+    panel.add_css_class("parts");
+    let upper = Panel::new(Horizontal, 6);
+    let lower = Panel::new(Horizontal, 6);
+    for row in [&upper, &lower] {
+        row.set_halign(gtk::Align::Center);
+        panel.append(row);
+    }
+    for (i, &name) in notype_core::full::PARTS.iter().enumerate() {
+        let b = tool(name, c.full.parts & (1 << i) != 0);
+        if c.full.parts == 1 << i {
+            b.set_sensitive(false);
+            b.set_tooltip_text(Some("Keep at least one part of speech"));
+        }
+        action(&b, c, change, move |n| n.full.toggle(i));
+        if i < 7 {
+            upper.append(&b);
+        } else {
+            lower.append(&b);
+        }
+    }
+    divider(&lower);
+    for (i, (name, on)) in [
+        ("Punctuation", c.full.punctuation),
+        ("Capitals", c.full.capitals),
+        ("Digits", c.full.digits),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let b = tool(name, on);
+        action(&b, c, change, move |n| match i {
+            0 => n.full.punctuation = !n.full.punctuation,
+            1 => n.full.capitals = !n.full.capitals,
+            _ => n.full.digits = !n.full.digits,
+        });
+        lower.append(&b);
+    }
+    panel
 }

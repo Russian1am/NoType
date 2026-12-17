@@ -232,3 +232,122 @@ fn history_keeps_unicode_positions_and_respects_private_text() {
     assert_eq!(last.correct, 3);
     assert_eq!(last.accuracy, 0.75);
 }
+
+#[test]
+fn reset_is_atomic_behind_queued_writes_and_preserves_settings() {
+    let path = std::env::temp_dir().join(format!("notype-reset-{}.db", std::process::id()));
+    let mut db = open(&path, false).unwrap();
+    db.execute_batch("INSERT INTO settings VALUES (1,'test','9');
+        INSERT INTO settings VALUES (1,'next1','old');
+        CREATE TRIGGER reject_reset BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT,'test failure'); END;").unwrap();
+    let mut s = Session::new("x", false, Model::default());
+    s.input(
+        Key {
+            ch: Some('x'),
+            ..Default::default()
+        },
+        10,
+    );
+    write(
+        &mut db,
+        &mut None,
+        &Batch::take(&mut s, Mode::Adaptive, 100, true),
+    )
+    .unwrap();
+    assert!(reset_statistics(&mut db).is_err());
+    assert_eq!(
+        runs(&db, i64::MAX).unwrap()[0]
+            .details
+            .as_ref()
+            .unwrap()
+            .target
+            .as_deref(),
+        Some("x")
+    );
+    db.execute_batch("DROP TRIGGER reject_reset").unwrap();
+    let worker = Worker::start(db, 30);
+    let mut s = Session::new("ёж", true, Model::default());
+    s.input(
+        Key {
+            ch: Some('ё'),
+            ..Default::default()
+        },
+        12,
+    );
+    worker
+        .drain(Box::new(Batch::take(&mut s, Mode::Review, 123, false)))
+        .unwrap();
+    worker.sender().reset().unwrap();
+    worker.close().unwrap();
+    let mut db = open(&path, false).unwrap();
+    for name in [
+        "keystroke_events",
+        "sessions",
+        "skill_states",
+        "daily_statistics",
+        "run_details",
+        "resume",
+    ] {
+        assert_eq!(
+            db.query_row(&format!("SELECT count(*) FROM {name}"), [], |r| r
+                .get::<_, usize>(0))
+                .unwrap(),
+            0
+        );
+    }
+    assert_eq!(reserve(&mut db, 1, "test").unwrap(), 9);
+    assert!(cached(&db, 1).unwrap().is_none());
+    drop(db);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn v2_history_remains_readable_with_v3_and_new_full_text_parameters() {
+    let path = std::env::temp_dir().join(format!("notype-v2-history-{}.db", std::process::id()));
+    let old = rusqlite::Connection::open(&path).unwrap();
+    old.execute_batch(include_str!("../src/schema.sql"))
+        .unwrap();
+    old.execute_batch(include_str!("../src/resume.sql"))
+        .unwrap();
+    old.execute_batch(
+        "INSERT INTO profiles VALUES(0);
+        INSERT INTO sessions(profile,mode,started,us,net,cpm,accuracy,done,chars)
+        VALUES(0,0,100,2000000,60,300,1,1,10);",
+    )
+    .unwrap();
+    drop(old);
+    let mut db = open(&path, false).unwrap();
+    assert_eq!(
+        db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
+            .unwrap(),
+        3
+    );
+    assert!(runs(&db, i64::MAX).unwrap()[0].details.is_none());
+    db.execute(
+        "INSERT INTO run_details VALUES(1,'old','[]','{\"visible\":7}','[]')",
+        [],
+    )
+    .unwrap();
+    let mut s = Session::new("x", false, Model::default());
+    s.input(
+        Key {
+            ch: Some('x'),
+            ..Default::default()
+        },
+        10,
+    );
+    let mut b = Batch::take(&mut s, Mode::Full, 200, true);
+    let mut f = notype_core::full::FullText::default();
+    f.toggle(2);
+    b.details.as_mut().unwrap().parameters.full = Some(f);
+    write(&mut db, &mut None, &b).unwrap();
+    drop(db);
+    let db = open(&path, false).unwrap();
+    let page = runs(&db, i64::MAX).unwrap();
+    assert_eq!(page[0].details.as_ref().unwrap().parameters.full, Some(f));
+    let old = &page[1].details.as_ref().unwrap().parameters;
+    assert_eq!(old.visible, Some(7));
+    assert_eq!(old.full, None);
+    drop(db);
+    std::fs::remove_file(path).unwrap();
+}

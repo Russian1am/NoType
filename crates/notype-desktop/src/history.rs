@@ -39,10 +39,22 @@ fn detail(parent: &gtk::Window, c: &Config, r: &Run) {
             ));
         }
         params.push_str(&format!(
-            "   ·   Half-blind {}",
+            "   ·   Blind Mode {}",
             p.visible
                 .map_or("–".to_owned(), |v| format!("{v} / {}px", p.pixels))
         ));
+        if let Some(f) = p.full {
+            let parts = notype_core::full::PARTS
+                .iter()
+                .enumerate()
+                .filter_map(|(i, name)| (f.parts & (1 << i) != 0).then_some(*name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            params.push_str(&format!(
+                "\n{parts} · Punctuation {} · Capitals {} · Digits {}",
+                f.punctuation, f.capitals, f.digits
+            ));
+        }
         let info = label(&params, "dim");
         info.set_wrap(true);
         body.append(&info);

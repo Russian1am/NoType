@@ -3,6 +3,7 @@ mod controls;
 mod history;
 mod options;
 mod palette;
+mod reset;
 mod toolbar;
 use palette::theme;
 mod area;
@@ -73,6 +74,9 @@ struct Practice {
     bar: gtk::ProgressBar,
     lit: Cell<Option<char>>,
     zen: Cell<bool>,
+    zen_hint: gtk::Revealer,
+    keyboard_reveal: gtk::Revealer,
+    reset_pending: Cell<bool>,
     chrome: Vec<glib::WeakRef<gtk::Widget>>,
     count: gtk::Label,
     bench: bool,
@@ -81,6 +85,10 @@ struct Practice {
 impl Practice {
     fn toggle_zen(&self) {
         self.zen.set(!self.zen.get());
+        self.zen_hint.set_reveal_child(self.zen.get());
+        if !self.zen.get() {
+            fade(&self.controls);
+        }
         for w in self.chrome.iter().filter_map(|w| w.upgrade()) {
             w.set_visible(!self.zen.get())
         }
@@ -248,7 +256,12 @@ impl Practice {
                 words: r.words,
                 seconds: if self.timed() { r.seconds } else { 0 },
                 vocabulary: r.vocabulary,
-                punctuation: r.mode == 0 && r.punctuation,
+                punctuation: if mode == Mode::Full {
+                    r.full.punctuation
+                } else {
+                    r.mode == 0 && r.punctuation
+                },
+                full: (mode == Mode::Full).then_some(r.full),
                 visible: c.display.half.then_some(c.display.visible as usize),
                 pixels: c.display.pixels,
             };
@@ -267,7 +280,7 @@ impl Practice {
         if mode == Mode::Free || c.raw_days == 0 {
             b.events.clear();
         }
-        if finish && mode == Mode::Adaptive && r == c.rules() {
+        if finish && mode == Mode::Adaptive && r.vocabulary == 12000 && r == c.rules() {
             b.next = Some(self.reserve.borrow().clone());
         }
         Some(b)
@@ -293,7 +306,7 @@ impl Practice {
             let s = binding.as_mut().unwrap();
             s.events = b.events;
             s.model.dirty.extend(b.skills.into_iter().map(|v| v.0));
-            self.hint.set_text("SQLite · ошибка записи / save failed");
+            self.hint.set_text("SQLite · save failed");
         }
     }
     fn schedule(self: &Rc<Self>) {
@@ -376,7 +389,13 @@ impl Practice {
         });
     }
     fn next(self: &Rc<Self>) {
+        self.prepare(false);
+    }
+    fn prepare(self: &Rc<Self>, reset: bool) {
         if self.preparing.replace(true) {
+            if reset {
+                self.reset_pending.set(true);
+            }
             return;
         }
         self.generation.set(self.generation.get() + 1);
@@ -384,8 +403,13 @@ impl Practice {
         self.controls.set_sensitive(false);
         let old = self.active_config();
         let mut c = self.config.borrow().clone();
-        let done = self.complete();
-        let batch = self.batch(true, true);
+        let done = !reset && self.complete();
+        let batch = if reset {
+            self.summary.set_visible(false);
+            None
+        } else {
+            self.batch(true, true)
+        };
         let sender = self.worker.borrow().as_ref().unwrap().sender();
         let mut sel = self.sel.take().unwrap();
         let model = {
@@ -409,6 +433,7 @@ impl Practice {
                 self.showing_metrics.set(None);
                 self.summary.set_sensitive(false);
                 self.summary.set_visible(true);
+                fade(&self.summary);
             }
             std::mem::take(&mut s.model)
         };
@@ -425,12 +450,15 @@ impl Practice {
                 receipt = Some(rx);
             }
             let mut model = model;
-            if old.profile() != c.profile() {
+            if reset {
+                sender.reset().map_err(|e| e.to_string())?;
+                model = Default::default();
+            } else if old.profile() != c.profile() {
                 let db = db::open(&dir("DATA").join("notype.db"), c.full_sync)
                     .map_err(|e| e.to_string())?;
                 model = db::load(&db, c.profile()).map_err(|e| e.to_string())?;
             }
-            let changed = old.rules() != c.rules();
+            let changed = reset || old.rules() != c.rules();
             if changed || MODES[c.mode] == Mode::Learn {
                 sel = lesson::selector(&c, &model);
             }
@@ -458,9 +486,16 @@ impl Practice {
                     let changed = p.rules.replace(rules) != rules;
                     p.sel.replace(Some(sel));
                     p.area.set(session);
+                    if changed || reset {
+                        fade(&p.area);
+                    }
                     p.started.set(now());
                     p.preparing.set(false);
                     p.summary.set_sensitive(true);
+                    if p.reset_pending.take() {
+                        p.prepare(true);
+                        return;
+                    }
                     p.controls.set_sensitive(true);
                     if exhausted {
                         p.config.borrow_mut().mode = rules.mode;
@@ -470,6 +505,9 @@ impl Practice {
                         p.persist();
                     }
                     p.refresh();
+                    if reset {
+                        p.hint.set_text("Statistics reset");
+                    }
                     if exhausted {
                         p.hint.set_text(lesson::EXHAUSTED);
                     }
@@ -520,7 +558,7 @@ impl Practice {
             && layout_mismatch(x, s.ru)
         {
             self.hint.set_text(if s.ru {
-                "Переключите раскладку · ЙЦУКЕН"
+                "Switch to the Russian layout"
             } else {
                 "Switch layout · QWERTY"
             });
@@ -656,26 +694,42 @@ fn run(mut config: Config, mut desired: Config, start: Instant, bench: bool) -> 
     });
     area.add_controller(focus);
     area.set_vexpand(true);
-    area.set_size_request(320, 120);
+    area.set_size_request(320, 68);
     area.set_overflow(gtk::Overflow::Hidden);
     area.set(s);
     let provider = theme(c, &area);
-    let body = Panel::new(Vertical, 12);
+    let body = Panel::new(Vertical, 8);
     body.set_margin_start(24);
     body.set_margin_end(24);
     body.set_margin_bottom(16);
-    win.set_child(Some(&body));
-    let controls = Panel::new(Vertical, 24);
+    let surface = gtk::Overlay::new();
+    surface.set_child(Some(&body));
+    win.set_child(Some(&surface));
+    let tips = Panel::new(Horizontal, 18);
+    tips.set_valign(gtk::Align::Start);
+    tips.set_halign(gtk::Align::Center);
+    tips.set_margin_top(4);
+    tips.set_can_target(false);
+    let zen_hint = revealer();
+    let fullscreen_hint = revealer();
+    zen_hint.set_child(Some(&label("Press F9 to exit Zen mode", "tip")));
+    fullscreen_hint.set_child(Some(&label("Press F11 to exit fullscreen", "tip")));
+    tips.append(&zen_hint);
+    tips.append(&fullscreen_hint);
+    surface.add_overlay(&tips);
+    win.connect_fullscreened_notify(move |w| fullscreen_hint.set_reveal_child(w.is_fullscreen()));
+    body.set_margin_top(24);
+    let controls = Panel::new(Vertical, 10);
     controls.set_halign(gtk::Align::Center);
     let top = gtk::ScrolledWindow::builder()
         .child(&controls)
         .vscrollbar_policy(gtk::PolicyType::Never)
         .hscrollbar_policy(gtk::PolicyType::Automatic)
         .build();
-    let weak_controls = controls.downgrade();
+    let weak_controls = body.downgrade();
     top.hadjustment().connect_changed(move |adjustment| {
         if let Some(panel) = weak_controls.upgrade() {
-            if adjustment.page_size() < 880. {
+            if adjustment.page_size() < 970. {
                 panel.add_css_class("compact");
             } else {
                 panel.remove_css_class("compact");
@@ -695,11 +749,12 @@ fn run(mut config: Config, mut desired: Config, start: Instant, bench: bool) -> 
         l
     });
     let strip = Panel::new(Vertical, 0);
-    strip.set_height_request(56);
+    strip.set_height_request(52);
     meters.set_valign(gtk::Align::Center);
     meters.set_vexpand(true);
     strip.append(&meters);
     let status = gtk::Overlay::new();
+    status.set_vexpand(false);
     status.set_child(Some(&strip));
     body.append(&status);
     let summary = button("");
@@ -726,13 +781,15 @@ fn run(mut config: Config, mut desired: Config, start: Instant, bench: bool) -> 
     info.append(&count);
     body.append(&info);
     let keyboard_slot = Panel::new(Vertical, 0);
-    body.append(&keyboard_slot);
+    let keyboard_reveal = revealer();
+    keyboard_reveal.set_child(Some(&keyboard_slot));
+    body.append(&keyboard_reveal);
     let chrome: [gtk::Widget; 5] = [
         top.upcast(),
         strip.upcast(),
         bar.clone().upcast(),
         info.upcast(),
-        keyboard_slot.clone().upcast(),
+        keyboard_reveal.clone().upcast(),
     ];
     let p = Rc::new(Practice {
         win: win.downgrade(),
@@ -769,6 +826,9 @@ fn run(mut config: Config, mut desired: Config, start: Instant, bench: bool) -> 
         count,
         lit: Cell::new(None),
         zen: Cell::new(false),
+        zen_hint,
+        keyboard_reveal,
+        reset_pending: Cell::new(false),
         chrome: chrome.iter().map(|w| w.downgrade()).collect(),
         bench,
         samples: RefCell::new(Vec::new()),

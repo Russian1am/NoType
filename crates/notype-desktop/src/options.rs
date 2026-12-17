@@ -1,8 +1,8 @@
-use crate::{area::TypingArea, config::Config, palette, ui::label};
+use crate::{config::Config, palette, ui::label};
 use gtk::{Box as Panel, Orientation::*, prelude::*};
 use std::{cell::RefCell, rc::Rc};
 
-pub fn controls(c: &Config, area: &TypingArea, save: impl Fn(Config) + 'static) -> Panel {
+pub fn controls(c: &Config, save: impl Fn(Config) + 'static) -> Panel {
     let bar = Panel::new(Horizontal, 12);
     bar.set_halign(gtk::Align::Center);
     let cursor = gtk::MenuButton::builder()
@@ -47,7 +47,7 @@ pub fn controls(c: &Config, area: &TypingArea, save: impl Fn(Config) + 'static) 
     pop.set_child(Some(&form));
     cursor.set_popover(Some(&pop));
     bar.append(&cursor);
-    let half = gtk::CheckButton::with_label("Half-blind");
+    let half = gtk::CheckButton::with_label("Blind Mode");
     half.set_active(d.half);
     bar.append(&half);
     let visible = spin(1., 100., d.visible);
@@ -57,24 +57,26 @@ pub fn controls(c: &Config, area: &TypingArea, save: impl Fn(Config) + 'static) 
     bar.append(&label(c.t("Пиксель", "Pixel size"), "dim"));
     bar.append(&pixels);
     let draft = Rc::new(RefCell::new(c.clone()));
-    let weak = area.downgrade();
-    pop.connect_closed(move |_| {
-        if let Some(area) = weak.upgrade() {
-            area.grab_focus();
-        }
-    });
-    let focus = area.downgrade();
-    half.connect_toggled(move |_| {
-        if let Some(area) = focus.upgrade() {
-            area.grab_focus();
-        }
-    });
-    let area = area.clone();
+    let scroll = gtk::DropDown::from_strings(&["Line", "Code", "Static", "Sentence"]);
+    scroll.set_selected(c.display.scroll as u32);
+    let list = Panel::new(Vertical, 12);
+    let row = Panel::new(Horizontal, 12);
+    row.set_homogeneous(true);
+    let title = label("Text scrolling", "dim");
+    title.set_xalign(0.);
+    row.append(&title);
+    row.append(&scroll);
+    list.append(&row);
+    list.append(&bar);
     let update = Rc::new(move |edit: &dyn Fn(&mut Config)| {
         let mut c = draft.borrow_mut();
         edit(&mut c);
-        area.configure(c.display, c.smooth);
+
         save(c.clone());
+    });
+    let f = update.clone();
+    scroll.connect_selected_notify(move |w| {
+        f(&|c| c.display.scroll = crate::config::SCROLLS[w.selected() as usize])
     });
     let f = update.clone();
     shapes.connect_selected_notify(move |w| f(&|c| c.display.shape = w.selected()));
@@ -115,5 +117,5 @@ pub fn controls(c: &Config, area: &TypingArea, save: impl Fn(Config) + 'static) 
             })
         });
     }
-    bar
+    list
 }

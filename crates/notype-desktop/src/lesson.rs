@@ -175,8 +175,7 @@ pub fn punctuate(c: &Config, words: String) -> String {
         words
     }
 }
-pub const EXHAUSTED: &str =
-    "216 / 216 · Тексты закончились, включены слова / No unused passages, switched to words";
+pub const EXHAUSTED: &str = "216 / 216 · No unused passages, switched to words";
 pub fn create(
     c: &mut Config,
     m: Model,
@@ -186,6 +185,7 @@ pub fn create(
 ) -> Result<Session> {
     let mode = MODES[c.mode];
     let text = match mode {
+        Mode::Full => c.full.generate(c.ru, &mut sel.seed),
         Mode::Free => join_words(c, free.split_whitespace(), free.len()),
         Mode::Code | Mode::Numbers => {
             let snippets = if mode == Mode::Code {

@@ -125,6 +125,7 @@ pub fn modal(parent: &gtk::Window, title: &str) -> (gtk::Window, Panel) {
     });
     win.add_controller(escape);
     win.set_child(Some(&v));
+    fade(&v);
     (win, v)
 }
 pub fn stats(parent: &gtk::Window, c: &Config, m: &Model, data: notype_storage::Stats) {
@@ -191,7 +192,7 @@ pub fn stats(parent: &gtk::Window, c: &Config, m: &Model, data: notype_storage::
     ));
     win.present()
 }
-pub fn modes(c: &Config) -> [&'static str; 13] {
+pub fn modes(c: &Config) -> [&'static str; 14] {
     if c.english {
         [
             "Adaptive words",
@@ -207,6 +208,7 @@ pub fn modes(c: &Config) -> [&'static str; 13] {
             "Retraining",
             "Benchmark",
             "Free practice",
+            "Full text",
         ]
     } else {
         [
@@ -223,17 +225,29 @@ pub fn modes(c: &Config) -> [&'static str; 13] {
             "Переучивание",
             "Контрольный тест",
             "Свой текст",
+            "Full text",
         ]
     }
 }
 pub fn settings(
     parent: &gtk::Window,
-    c: &Config,
-    free: &str,
+    p: &std::rc::Rc<crate::Practice>,
     colors: gtk::glib::WeakRef<gtk::Button>,
-    apply: impl Fn(Config, String) + 'static,
 ) {
-    let (win, v) = modal(parent, c.t("Настройки", "Settings"));
+    let c = &p.config.borrow().clone();
+    let free = p.free.borrow().clone();
+    let (win, body) = modal(parent, "Settings");
+    win.set_default_width(750);
+    let v = Panel::new(Vertical, 12);
+    let scroll = gtk::ScrolledWindow::builder()
+        .child(&v)
+        .min_content_height(300)
+        .max_content_height(650)
+        .propagate_natural_height(true)
+        .vexpand(true)
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .build();
+    body.append(&scroll);
     let theme = button(c.t("Цвета и темы  ·  F4", "Colors and themes  ·  F4"));
     let weak = win.downgrade();
     theme.connect_clicked(move |_| {
@@ -247,11 +261,11 @@ pub fn settings(
     v.append(&theme);
     let mode = gtk::DropDown::from_strings(&modes(c));
     mode.set_selected(c.mode as u32);
-    let lang = gtk::DropDown::from_strings(&["Русский · ЙЦУКЕН", "English · QWERTY"]);
+    let lang = gtk::DropDown::from_strings(&["Russian · JCUKEN", "English · QWERTY"]);
     lang.set_selected((!c.ru) as u32);
 
     let input = gtk::Entry::new();
-    input.set_text(free);
+    input.set_text(&free);
     input.set_max_length(4096);
     input.set_placeholder_text(Some(
         c.t("Текст для свободной практики", "Free practice text"),
@@ -288,14 +302,54 @@ pub fn settings(
         ),
         c.remember_free,
     );
-    let english = check("English interface", c.english);
-    let save = button(c.t("Применить", "Apply"));
+    v.append(&gtk::Separator::new(Horizontal));
+    let weak = std::rc::Rc::downgrade(p);
+    v.append(&crate::options::controls(c, move |cfg| {
+        if let Some(p) = weak.upgrade() {
+            let mut active = p.config.borrow().clone();
+            active.display = cfg.display;
+            active.smooth = cfg.smooth;
+            active.colors = cfg.colors;
+            active.profiles = cfg.profiles;
+            crate::palette::apply(&active, &p.area, &p.provider);
+            let blind_changed = active.display.half != p.config.borrow().display.half;
+            p.config.replace(active);
+            if blind_changed {
+                p.rebuild();
+            }
+            p.persist();
+        }
+    }));
+    let note = label(
+        "Scrolling, cursor and Blind Mode changes are saved immediately.",
+        "dim",
+    );
+    v.append(&note);
+    let danger = Panel::new(Horizontal, 16);
+    danger.add_css_class("danger-zone");
+    let title = label("Danger zone", "warning");
+    title.set_hexpand(true);
+    title.set_xalign(0.);
+    danger.append(&title);
+    let reset = button("Reset statistics");
+    reset.add_css_class("danger");
+    danger.append(&reset);
+    v.append(&danger);
+    let weak = std::rc::Rc::downgrade(p);
+    let dialog = win.downgrade();
+    reset.connect_clicked(move |_| {
+        if let (Some(w), Some(p)) = (dialog.upgrade(), weak.upgrade()) {
+            crate::reset::dialog(&w, &p);
+        }
+    });
+    let save = button("Apply");
     save.add_css_class("primary");
-    v.append(&save);
-    let c = c.clone();
+    body.append(&save);
+    let practice = std::rc::Rc::downgrade(p);
     let weak = win.downgrade();
     save.connect_clicked(move |_| {
-        let mut n = c.clone();
+        let Some(p) = practice.upgrade() else { return };
+        let mut n = p.config.borrow().clone();
         n.mode = mode.selected() as usize;
         n.ru = lang.selected() == 0;
 
@@ -310,13 +364,37 @@ pub fn settings(
         n.keyboard = kb.is_active();
         n.metrics = metrics.is_active();
 
-        n.english = english.is_active();
         n.remember_free = private.is_active();
         n.font = font.text().to_string();
         if let Some(w) = weak.upgrade() {
             w.destroy();
         }
-        apply(n, input.text().to_string())
+        p.update(n, Some(input.text().to_string()))
     });
     win.present()
+}
+
+/// GTK's frame clock owns transitions. Input and timing never wait on animation.
+pub fn fade(widget: &impl IsA<gtk::Widget>) {
+    if !widget.settings().is_gtk_enable_animations() {
+        return;
+    }
+    widget.set_opacity(0.3);
+    let start = std::time::Instant::now();
+    widget.add_tick_callback(move |w, _| {
+        let t = (start.elapsed().as_secs_f64() / 0.15).min(1.);
+        w.set_opacity(1. - 0.7 * (1. - t).powi(2));
+        if t >= 1. {
+            gtk::glib::ControlFlow::Break
+        } else {
+            gtk::glib::ControlFlow::Continue
+        }
+    });
+}
+
+pub fn revealer() -> gtk::Revealer {
+    gtk::Revealer::builder()
+        .transition_type(gtk::RevealerTransitionType::Crossfade)
+        .transition_duration(160)
+        .build()
 }

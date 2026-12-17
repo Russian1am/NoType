@@ -249,7 +249,40 @@ params![p,b.started,m.elapsed,m.correct,m.net()*practice as u8 as f64,practice,m
 pub fn prune(db: &Connection, days: u32) -> Result<usize> {
     db.execute("DELETE FROM keystroke_events WHERE session IN (SELECT id FROM sessions WHERE started<unixepoch()-?*86400)",[days])
 }
-type Job = Box<Batch>;
+/// Only performance data is erased. Keep user preferences and unseen-passage counters.
+pub fn reset_statistics(db: &mut Connection) -> Result<()> {
+    let tx = db.transaction()?;
+    tx.execute_batch(
+        "DELETE FROM keystroke_events;
+        DELETE FROM resume;
+        DELETE FROM run_details;
+        DELETE FROM sessions;
+        DELETE FROM daily_statistics;
+        DELETE FROM skill_states;
+        DELETE FROM settings WHERE key='next1';",
+    )?;
+    tx.commit()
+}
+enum Job {
+    Save(Box<Batch>),
+    Reset(mpsc::Sender<Result<()>>),
+}
+pub struct Writer(SyncSender<Job>);
+impl Writer {
+    pub fn send(&self, b: Box<Batch>) -> Result<()> {
+        self.0
+            .send(Job::Save(b))
+            .map_err(|_| rusqlite::Error::InvalidQuery)
+    }
+    /// Serialize a reset behind every previously queued autosave.
+    pub fn reset(&self) -> Result<()> {
+        let (tx, rx) = mpsc::channel();
+        self.0
+            .send(Job::Reset(tx))
+            .map_err(|_| rusqlite::Error::InvalidQuery)?;
+        rx.recv().map_err(|_| rusqlite::Error::InvalidQuery)?
+    }
+}
 pub struct Worker {
     tx: SyncSender<Job>,
     handle: thread::JoinHandle<Result<()>>,
@@ -262,19 +295,32 @@ impl Worker {
         let (tx, rx) = mpsc::sync_channel::<Job>(16);
         let handle = thread::spawn(move || {
             let mut current = session;
-            for b in rx {
-                write(&mut db, &mut current, &b)?;
+            for job in rx {
+                match job {
+                    Job::Save(b) => write(&mut db, &mut current, &b)?,
+                    Job::Reset(reply) => {
+                        let result = reset_statistics(&mut db);
+                        if result.is_ok() {
+                            current = None;
+                        }
+                        let _ = reply.send(result);
+                    }
+                }
             }
             prune(&db, days)?;
             Ok(())
         });
         Self { tx, handle }
     }
-    pub fn sender(&self) -> SyncSender<Box<Batch>> {
-        self.tx.clone()
+    pub fn sender(&self) -> Writer {
+        Writer(self.tx.clone())
     }
     pub fn send(&self, b: Box<Batch>) -> Result<(), TrySendError<Box<Batch>>> {
-        self.tx.try_send(b)
+        self.tx.try_send(Job::Save(b)).map_err(|e| match e {
+            TrySendError::Full(Job::Save(b)) => TrySendError::Full(b),
+            TrySendError::Disconnected(Job::Save(b)) => TrySendError::Disconnected(b),
+            _ => unreachable!("only save jobs are submitted here"),
+        })
     }
     pub fn close(self) -> Result<()> {
         drop(self.tx);
@@ -345,7 +391,7 @@ pub fn export(
 }
 impl Worker {
     pub fn drain(&self, b: Box<Batch>) -> Result<()> {
-        self.tx.send(b).map_err(|_| rusqlite::Error::InvalidQuery)
+        self.sender().send(b)
     }
     pub fn failed(&self) -> bool {
         self.handle.is_finished()

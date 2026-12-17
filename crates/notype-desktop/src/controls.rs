@@ -31,7 +31,7 @@ impl Practice {
         c.unfinished = (self.rules.get() != c.rules()).then_some(self.rules.get());
         c
     }
-    fn update(self: &Rc<Self>, c: Config, free: Option<String>) {
+    pub(super) fn update(self: &Rc<Self>, c: Config, free: Option<String>) {
         let new_text = free.is_some_and(|text| {
             let changed = c.mode == 12 && *self.free.borrow() != text;
             self.free.replace(text);
@@ -65,14 +65,8 @@ impl Practice {
         };
         let c = Rc::new(self.config.borrow().clone());
         let weak = Rc::downgrade(self);
-        let change: toolbar::Change = Rc::new(move |mut cfg| {
+        let change: toolbar::Change = Rc::new(move |cfg| {
             if let Some(p) = weak.upgrade() {
-                let current = p.config.borrow();
-                cfg.display = current.display;
-                cfg.colors = current.colors.clone();
-                cfg.profiles = current.profiles.clone();
-                cfg.smooth = current.smooth;
-                drop(current);
                 p.update(cfg, None);
             }
         });
@@ -92,28 +86,17 @@ impl Practice {
         let choose = button("");
         let (header, zen) = toolbar::header(&c, &runs, &stat, &pref, &colors, &change);
         let deck = toolbar::deck(&c, &win, &change, &choose, &skip);
-        let weak = Rc::downgrade(self);
-        let quick = options::controls(&c, &self.area, move |cfg| {
-            if let Some(p) = weak.upgrade() {
-                let mut current = p.config.borrow_mut();
-                let color_changed = current.colors != cfg.colors;
-                current.display = cfg.display;
-                current.smooth = cfg.smooth;
-                if color_changed {
-                    current.colors = cfg.colors;
-                    current.profiles = cfg.profiles;
-                    palette::apply(&current, &p.area, &p.provider);
-                }
-                drop(current);
-                p.persist();
-            }
-        });
-        deck.append(&quick);
+        self.area.imp().deck.set(Some(&deck));
         while let Some(child) = self.controls.first_child() {
             self.controls.remove(&child);
         }
         self.controls.append(&header);
         self.controls.append(&deck);
+        fade(&deck);
+        if MODES[c.mode] == Mode::Full {
+            self.controls.append(&toolbar::full(&c, &change));
+        }
+
         let weak = Rc::downgrade(self);
         zen.connect_clicked(move |_| {
             if let Some(p) = weak.upgrade() {
@@ -154,18 +137,7 @@ impl Practice {
                 if let Some(p) = weak.upgrade()
                     && let Some(w) = p.win.upgrade()
                 {
-                    let weak = Rc::downgrade(&p);
-                    settings(
-                        &w,
-                        &p.config.borrow(),
-                        &p.free.borrow(),
-                        btn.clone(),
-                        move |c, t| {
-                            if let Some(p) = weak.upgrade() {
-                                p.update(c, Some(t))
-                            }
-                        },
-                    );
+                    settings(&w, &p, btn.clone());
                 }
             });
         }
@@ -199,7 +171,7 @@ impl Practice {
                         data,
                     )
                 } else {
-                    p.hint.set_text("SQLite · ошибка чтения / read failed");
+                    p.hint.set_text("SQLite · read failed");
                 }
             });
         });
@@ -216,15 +188,17 @@ impl Practice {
             .unwrap()
             .set_visible(c.metrics && mode != Mode::Benchmark);
         self.showing_metrics.set(None);
-        if let Some(k) = self.keyboard.take() {
-            self.keyboard_slot.remove(&k.view);
-        }
-        if (c.keyboard || mode == Mode::Learn) && mode != Mode::Benchmark {
+        let visible = (c.keyboard || mode == Mode::Learn) && mode != Mode::Benchmark;
+        if visible {
+            if let Some(k) = self.keyboard.take() {
+                self.keyboard_slot.remove(&k.view);
+            }
             let k = Keyboard::new(self.rules.get().ru, None);
             self.keyboard_slot.append(&k.view);
             self.keyboard.replace(Some(k));
             self.lit.set(None);
         }
+        self.keyboard_reveal.set_reveal_child(visible);
     }
     pub(super) fn advance(self: &Rc<Self>) {
         if self.summary.is_visible() {

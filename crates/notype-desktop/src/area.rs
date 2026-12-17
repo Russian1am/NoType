@@ -1,4 +1,4 @@
-use crate::config::DisplayOptions;
+use crate::config::{DisplayOptions, Scroll};
 use gtk::{
     gdk::RGBA,
     glib,
@@ -7,6 +7,7 @@ use gtk::{
     prelude::*,
     subclass::prelude::*,
 };
+use notype_core::segments::segments;
 use notype_core::typing::Session;
 use std::{
     cell::{Cell, RefCell},
@@ -14,6 +15,8 @@ use std::{
 };
 struct Geometry {
     width: i32,
+    range: std::ops::Range<usize>,
+    scroll: Scroll,
     layout: pango::Layout,
     boxes: Vec<Rect>,
     offsets: Vec<i32>,
@@ -23,19 +26,37 @@ struct Geometry {
 }
 impl Geometry {
     fn new(obj: &TypingArea, session: &Session, width: i32, font: &str) -> Self {
-        let text: String = session.target.iter().collect();
+        let scroll = obj.imp().options.get().scroll;
+        let mut range = 0..session.target.len();
+        if scroll == Scroll::Sentence {
+            range = segments(&session.target)
+                .into_iter()
+                .find(|r| r.contains(&session.m.pos) || r.end == session.target.len())
+                .unwrap_or(range);
+        }
+        let mut chars = session.target[range.clone()].to_vec();
+        if scroll == Scroll::Code {
+            for segment in segments(&chars) {
+                if segment.end < chars.len() {
+                    chars[segment.end - 1] = '\n';
+                }
+            }
+        }
+        let text: String = chars.iter().collect();
         let layout = obj.create_pango_layout(Some(&text));
         layout.set_font_description(Some(&pango::FontDescription::from_string(font)));
         layout.set_wrap(pango::WrapMode::WordChar);
-        layout.set_width(width * pango::SCALE);
-        layout.set_spacing(34 * pango::SCALE);
+        if scroll != Scroll::Line {
+            layout.set_width(width * pango::SCALE);
+        }
+        layout.set_spacing(if scroll == Scroll::Code { 12 } else { 22 } * pango::SCALE);
         let px = |v: i32| v as f32 / pango::SCALE as f32;
         let offsets: Vec<_> = text
             .char_indices()
             .map(|(i, _)| i as i32)
             .chain([text.len() as i32])
             .collect();
-        let boxes: Vec<_> = offsets[..session.target.len()]
+        let boxes: Vec<_> = offsets[..chars.len()]
             .iter()
             .map(|&at| {
                 let b = layout.index_to_pos(at);
@@ -55,6 +76,8 @@ impl Geometry {
         }
         Self {
             width,
+            range,
+            scroll,
             layout,
             boxes,
             offsets,
@@ -69,22 +92,22 @@ impl Geometry {
         palette: &[RGBA],
         end: usize,
         pixel: u8,
-        y: f32,
-        height: f32,
+        view: Rect,
     ) {
         // Keep the original Pango shaping. Only expose ranges before the scalar boundary.
         let cutoff = self.offsets[end];
-        let first = self.first_visible(y);
+        let first = self.first_visible(-view.y());
         let mut start = first;
         while start < self.boxes.len() {
             let b = self.boxes[start];
-            if b.y() + y >= height {
+            if b.y() >= view.y() + view.height() {
                 break;
             }
-            let mut stop = start + 1;
-            while stop < self.boxes.len() && self.boxes[stop].y() == b.y() {
-                stop += 1;
-            }
+            let stop = if self.scroll == Scroll::Line {
+                self.boxes.len()
+            } else {
+                start + self.boxes[start..].partition_point(|other| other.y() == b.y())
+            };
             let (line_no, _) = self.layout.index_to_line_x(self.offsets[start], false);
             if let Some(line) = self.layout.line_readonly(line_no) {
                 let left = self.offsets[start];
@@ -102,7 +125,10 @@ impl Geometry {
                         if w <= 0. {
                             continue;
                         }
-                        let rect = Rect::new(x, b.y(), w, b.height());
+                        let Some(rect) = Rect::new(x, b.y(), w, b.height()).intersection(&view)
+                        else {
+                            continue;
+                        };
                         if hidden {
                             mosaic(snap, rect, palette[0], pixel);
                         } else {
@@ -185,10 +211,48 @@ fn draw_cursor(snap: &gtk::Snapshot, mut color: RGBA, b: Rect, x: f32, style: Di
         _ => fill(x - t / 2., y, t, h),
     }
 }
+#[derive(Default, Clone, Copy)]
+struct Motion {
+    start: f32,
+    end: f32,
+    since: Option<Instant>,
+    duration: f32,
+}
+impl Motion {
+    fn sample(&self, now: Instant) -> f32 {
+        let Some(t) = self.since else { return self.end };
+        let fraction = (now.saturating_duration_since(t).as_secs_f32() / self.duration).min(1.);
+        self.end + (self.start - self.end) * (1. - fraction).powi(3)
+    }
+    fn update(&mut self, to: f32, duration: f32, animate: bool) -> f32 {
+        let now = Instant::now();
+        if !animate {
+            *self = Self {
+                end: to,
+                ..Self::default()
+            };
+        } else if self.end != to {
+            *self = Self {
+                start: self.sample(now),
+                end: to,
+                since: Some(now),
+                duration,
+            };
+        }
+        let value = self.sample(now);
+        if (value - to).abs() < 0.1 {
+            self.since = None;
+            to
+        } else {
+            value
+        }
+    }
+}
 mod imp {
     use super::*;
     #[derive(Default)]
     pub struct Area {
+        pub deck: glib::WeakRef<gtk::Box>,
         pub session: RefCell<Option<Session>>,
         pub(super) cache: RefCell<Option<Geometry>>,
         pub font: RefCell<String>,
@@ -198,8 +262,8 @@ mod imp {
         pub hidden: Cell<bool>,
         pub blink: RefCell<Option<glib::SourceId>>,
         pub animated: Cell<bool>,
-        pub caret: Cell<f32>,
-        pub dest: Cell<f32>,
+        pub(super) pan: RefCell<Motion>,
+        pub(super) caret: RefCell<Motion>,
         pub tick: Cell<bool>,
     }
     #[glib::object_subclass]
@@ -220,42 +284,147 @@ mod imp {
             let obj = self.obj();
             let binding = self.session.borrow();
             let Some(s) = binding.as_ref() else { return };
-            let width = obj.width() - 8;
-            if width <= 0 {
+            let options = self.options.get();
+            let scroll = options.scroll;
+            let deck = self
+                .deck
+                .upgrade()
+                .map(|d| d.width())
+                .filter(|w| *w > 0)
+                .unwrap_or(850);
+            let block = (deck * 6 / 5).min(obj.width() - 16);
+            let gutter = if scroll == Scroll::Code { 60 } else { 0 };
+            let width = block - gutter;
+            if width < 1 {
                 return;
             }
             let mut cache = self.cache.borrow_mut();
-            if cache.as_ref().is_none_or(|g| g.width != width) {
+            let fresh = cache.as_ref().is_none_or(|g| {
+                g.width != width
+                    || g.scroll != scroll
+                    || !g
+                        .range
+                        .contains(&s.m.pos.min(s.target.len().saturating_sub(1)))
+            });
+            if fresh {
+                let sentence_change = scroll == Scroll::Sentence
+                    && cache
+                        .as_ref()
+                        .is_some_and(|g| g.scroll == scroll && g.width == width);
                 *cache = Some(Geometry::new(&obj, s, width, &self.font.borrow()));
+                if sentence_change {
+                    crate::ui::fade(&*obj);
+                }
             }
             let g = cache.as_mut().unwrap();
             if g.boxes.is_empty() {
                 return;
             }
+            let pos = s.m.pos - g.range.start;
             let palette = self.colors.borrow();
-            let cur = g.boxes[s.m.pos.min(g.boxes.len() - 1)];
+            let cur = g.boxes[pos.min(g.boxes.len() - 1)];
             let h = obj.height() as f32;
             let total = g.layout.pixel_size().1 as f32;
-            let y = if h >= total {
-                (h - total) / 2.
+            let center = obj
+                .root()
+                .and_downcast::<gtk::Window>()
+                .and_then(|win| {
+                    obj.compute_point(&win, &Point::new(0., 0.))
+                        .map(|p| win.height() as f32 / 2. - p.y())
+                })
+                .unwrap_or(h / 2.);
+            let step = cur.height() + if scroll == Scroll::Code { 12. } else { 22. };
+            let max_rows = if scroll == Scroll::Code { 5 } else { 3 };
+            let symmetric = 2. * center.min(h - center);
+            let budget = if symmetric >= cur.height() + step {
+                symmetric
             } else {
-                -(cur.y() - (h - cur.height()) / 2.).clamp(0., total - h)
+                h
             };
+            let rows = (((budget - cur.height()) / step).floor() as i32 + 1).clamp(1, max_rows);
+            let viewport = total.min(h).min(cur.height() + step * (rows - 1) as f32);
+            let top = (center - viewport / 2.).clamp(0., (h - viewport).max(0.));
+            let left = ((obj.width() - block) / 2) as f32;
+            let mut x = left + gutter as f32;
+            let animate = !fresh && obj.settings().is_gtk_enable_animations();
+            let mut y = top;
+            let line = scroll == Scroll::Line;
+            let mut caret = cur.x();
+            if line {
+                let shift = self.pan.borrow_mut().update(cur.x(), 0.14, animate);
+                x += width as f32 * 0.30 - shift;
+                caret = shift;
+            } else {
+                let target = (cur.y() - step * ((rows - 1) / 2) as f32)
+                    .clamp(0., (total - viewport).max(0.));
+                y -= self.pan.borrow_mut().update(
+                    target,
+                    0.16,
+                    animate && viewport >= 2. * cur.height(),
+                );
+                if scroll != Scroll::Code {
+                    x += ((width - g.layout.pixel_size().0).max(0) / 2) as f32;
+                }
+            }
+            snap.push_clip(&Rect::new(left - 5., top, block as f32 + 10., viewport));
+            if scroll == Scroll::Code {
+                let mut tint = palette[3];
+                tint.set_alpha(0.11);
+                snap.append_color(
+                    &tint,
+                    &Rect::new(left, cur.y() + y, block as f32, cur.height()),
+                );
+                let number = obj.create_pango_layout(None);
+                number.set_font_description(Some(&pango::FontDescription::from_string(
+                    "Monospace 13",
+                )));
+                for (idx, (_, end)) in g.rows.iter().enumerate() {
+                    let b = g.boxes[end - 1];
+                    if b.y() + y + b.height() < top {
+                        continue;
+                    }
+                    if b.y() + y > top + viewport {
+                        break;
+                    }
+                    number.set_text(&(idx + 1).to_string());
+                    let (nw, nh) = number.pixel_size();
+                    snap.save();
+                    snap.translate(&Point::new(
+                        x - 18. - nw as f32,
+                        y + b.y() + (b.height() - nh as f32) / 2.,
+                    ));
+                    snap.append_layout(
+                        &number,
+                        if cur.y() == b.y() {
+                            &palette[3]
+                        } else {
+                            &palette[0]
+                        },
+                    );
+                    snap.restore();
+                }
+            }
             snap.save();
-            snap.translate(&Point::new(4., y));
-            let options = self.options.get();
-            let cutoff = s.m.pos + options.visible as usize;
-            if options.half && cutoff < s.target.len() {
-                g.half_blind(snap, &palette, cutoff, options.pixels, y, h);
+            snap.translate(&Point::new(x, y));
+            let cutoff = pos + options.visible as usize;
+            let view = Rect::new(left - x - 5., top - y, block as f32 + 10., viewport);
+            if options.half && cutoff < g.boxes.len() {
+                g.half_blind(snap, &palette, cutoff, options.pixels, view);
             } else {
                 g.paint(snap, &palette, 0);
             }
-            let mut i = g.first_visible(y);
-            while i < s.m.pos {
+            let mut i = if line {
+                g.boxes.partition_point(|b| b.x() + b.width() < view.x())
+            } else {
+                g.first_visible(y - top)
+            };
+            let typed = &s.typed[g.range.start..];
+            let target = &s.target[g.range.clone()];
+            while i < pos {
                 let b = g.boxes[i];
-                let ok = s.typed[i] == s.target[i];
+                let ok = typed[i] == target[i];
                 let mut j = i + 1;
-                while j < s.m.pos && g.boxes[j].y() == b.y() && (s.typed[j] == s.target[j]) == ok {
+                while j < pos && g.boxes[j].y() == b.y() && (typed[j] == target[j]) == ok {
                     j += 1
                 }
                 let end = g.boxes[j - 1];
@@ -274,44 +443,36 @@ mod imp {
                 i = j;
             }
             if !s.complete() {
-                self.dest.set(cur.x());
-                if !self.animated.get() || s.m.pos == 0 || self.caret.get() > cur.x() {
-                    self.caret.set(cur.x())
-                }
-                if self.caret.get() != cur.x() && !self.tick.replace(true) {
+                let forward = self.caret.borrow().end <= caret;
+                let caret = self.caret.borrow_mut().update(
+                    caret,
+                    0.21 - f32::from(options.speed) * 0.01,
+                    animate && !line && self.animated.get() && forward,
+                );
+                if (self.pan.borrow().since.is_some() || self.caret.borrow().since.is_some())
+                    && !self.tick.replace(true)
+                {
                     obj.add_tick_callback(|area, _| {
                         let a = area.imp();
-                        let delta = a.dest.get() - a.caret.get();
-                        let done = delta.abs() < 0.6;
-                        a.caret.set(if done {
-                            a.dest.get()
-                        } else {
-                            a.caret.get() + delta * (0.1 + f32::from(a.options.get().speed) * 0.08)
-                        });
-                        area.queue_draw();
-                        a.tick.set(!done);
-                        if done {
-                            glib::ControlFlow::Break
-                        } else {
-                            glib::ControlFlow::Continue
+                        if a.pan.borrow().since.is_none() && a.caret.borrow().since.is_none() {
+                            a.tick.set(false);
+                            return glib::ControlFlow::Break;
                         }
+                        area.queue_draw();
+                        glib::ControlFlow::Continue
                     });
                 }
                 if !self.hidden.get() {
-                    draw_cursor(snap, palette[3], cur, self.caret.get(), options);
-                    if options.shape == 2 {
-                        snap.push_clip(&Rect::new(
-                            self.caret.get(),
-                            cur.y(),
-                            cur.width(),
-                            cur.height(),
-                        ));
+                    draw_cursor(snap, palette[3], cur, caret, options);
+                    if options.shape == 2 && (!options.half || caret <= cur.x()) {
+                        snap.push_clip(&Rect::new(caret, cur.y(), cur.width(), cur.height()));
                         g.paint(snap, &palette, 4);
                         snap.pop();
                     }
                 }
             }
             snap.restore();
+            snap.pop();
             if self.first.get().is_none() {
                 self.first.set(Some(Instant::now()))
             }
@@ -434,6 +595,58 @@ fn render_profiles_and_carets() {
             }
         }
     }
+    // Walk into a second sentence and back across the boundary with an error.
+    let settings = area.settings();
+    let enabled = settings.is_gtk_enable_animations();
+    settings.set_gtk_enable_animations(false);
+    for mode in crate::config::SCROLLS {
+        for blind in [false, true] {
+            c.display.scroll = mode;
+            c.display.half = blind;
+            c.display.visible = 1;
+            palette::apply(&c, &area, &css);
+            area.set(Session::new("Ёж. Кот! Сад.", true, Default::default()));
+            let mut last = None;
+            for (i, key) in ['Ё', 'ш', '.', ' ', '\x08', ' ', 'К']
+                .into_iter()
+                .enumerate()
+            {
+                {
+                    let mut state = area.imp().session.borrow_mut();
+                    let session = state.as_mut().unwrap();
+                    session.input(
+                        notype_core::typing::Key {
+                            us: i as u64 * 100_000,
+                            physical: i as u32,
+                            ch: Some(key),
+                            ..Default::default()
+                        },
+                        10,
+                    );
+                    last = Some(session.m);
+                }
+                let snap = gtk::Snapshot::new();
+                area.imp().snapshot(&snap);
+                assert!(snap.to_node().is_some());
+                let cache = area.imp().cache.borrow();
+                let g = cache.as_ref().unwrap();
+                let pos = last.unwrap().pos;
+                match mode {
+                    Scroll::Sentence => assert_eq!(g.range.start, if pos >= 4 { 4 } else { 0 }),
+                    Scroll::Code => assert_eq!(g.rows.len(), 3),
+                    Scroll::Line => {
+                        assert_eq!(g.rows.len(), 1);
+                        assert_eq!(area.imp().pan.borrow().end, g.boxes[pos].x());
+                    }
+                    Scroll::Static => assert_eq!(g.range.start, 0),
+                }
+                assert!(area.imp().pan.borrow().since.is_none());
+            }
+            let m = last.unwrap();
+            assert_eq!((m.pos, m.correct, m.fixes, m.elapsed), (5, 4, 1, 600_000));
+        }
+    }
+    settings.set_gtk_enable_animations(enabled);
     assert_eq!(errors.get(), 0);
     win.destroy();
 }

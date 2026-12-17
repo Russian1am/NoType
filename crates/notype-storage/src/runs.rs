@@ -10,6 +10,7 @@ pub struct Parameters {
     pub punctuation: bool,
     pub visible: Option<usize>,
     pub pixels: u8,
+    pub full: Option<notype_core::full::FullText>,
 }
 
 pub struct Details {

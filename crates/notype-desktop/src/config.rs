@@ -1,4 +1,15 @@
-use notype_core::adaptive::Weights;
+use notype_core::{Mode, adaptive::Weights, full::FullText};
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+#[repr(u32)]
+pub enum Scroll {
+    Line,
+    Code,
+    #[default]
+    Static,
+    Sentence,
+}
+pub const SCROLLS: [Scroll; 4] = [Scroll::Line, Scroll::Code, Scroll::Static, Scroll::Sentence];
 use serde::{Deserialize, Serialize};
 use std::{env, fs, path::PathBuf};
 pub type Colors = std::collections::BTreeMap<String, String>;
@@ -11,6 +22,7 @@ pub struct Profile {
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
 #[serde(default)]
 pub struct DisplayOptions {
+    pub scroll: Scroll,
     pub shape: u32,
     pub thickness: u8,
     pub opacity: u8,
@@ -23,6 +35,7 @@ pub struct DisplayOptions {
 impl Default for DisplayOptions {
     fn default() -> Self {
         Self {
+            scroll: Scroll::Static,
             shape: 0,
             thickness: 2,
             opacity: 100,
@@ -34,7 +47,7 @@ impl Default for DisplayOptions {
         }
     }
 }
-#[derive(Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Debug)]
 pub struct Rules {
     pub mode: usize,
     pub ru: bool,
@@ -42,6 +55,8 @@ pub struct Rules {
     pub seconds: u32,
     pub vocabulary: usize,
     pub punctuation: bool,
+    #[serde(default)]
+    pub full: FullText,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -64,6 +79,8 @@ pub struct Config {
     pub seconds: u32,
     pub vocabulary: usize,
     pub punctuation: bool,
+    #[serde(default)]
+    pub full: FullText,
     pub remember_free: bool,
     pub colors: Colors,
     pub profiles: Vec<Profile>,
@@ -75,14 +92,14 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             ru: true,
-            english: false,
+            english: true,
             theme: 5,
             font: "Monospace 25".into(),
             good: String::new(),
             bad: String::new(),
             keyboard: false,
             metrics: true,
-            smooth: false,
+            smooth: true,
             full_sync: false,
             raw_days: 30,
             weights: Weights::default(),
@@ -92,6 +109,7 @@ impl Default for Config {
             seconds: 0,
             vocabulary: 12000,
             punctuation: false,
+            full: FullText::default(),
             remember_free: false,
             colors: Default::default(),
             display: Default::default(),
@@ -134,10 +152,12 @@ impl Config {
             return Ok(c);
         }
         let mut c: Self = toml::from_str(&fs::read_to_string(path)?)?;
-        c.mode = c.mode.min(12);
+        c.english = true;
+        c.mode = c.mode.min(Mode::Full as usize);
         c.words = c.words.clamp(1, 300);
         c.seconds = c.seconds.min(300);
-        c.vocabulary = c.vocabulary.clamp(200, 12000);
+        c.vocabulary = c.vocabulary.clamp(200, 25000);
+        c.full.normalize();
         c.theme = c.theme.min(8);
         c.active = c.active.filter(|&i| i < c.profiles.len());
         for profile in &mut c.profiles {
@@ -173,15 +193,18 @@ impl Config {
             seconds: self.seconds,
             vocabulary: self.vocabulary,
             punctuation: self.punctuation,
+            full: self.full,
         }
     }
     pub fn set_rules(&mut self, r: Rules) {
-        self.mode = r.mode.min(12);
+        self.mode = r.mode.min(Mode::Full as usize);
         self.ru = r.ru;
         self.words = r.words.clamp(1, 300);
         self.seconds = r.seconds.min(300);
-        self.vocabulary = r.vocabulary.clamp(200, 12000);
+        self.vocabulary = r.vocabulary.clamp(200, 25000);
         self.punctuation = r.punctuation;
+        self.full = r.full;
+        self.full.normalize();
     }
     pub fn profile(&self) -> u8 {
         self.ru as u8 + 2 * (self.mode == 10) as u8
@@ -226,4 +249,35 @@ fn migrate(path: &std::path::Path) -> crate::Result<()> {
         result?;
     }
     Ok(())
+}
+
+#[test]
+fn legacy_config_keeps_rules_and_defaults_for_display_and_full_text() {
+    let c: Config = toml::from_str(
+        r#"
+ru = false
+vocabulary = 12000
+[display]
+half = true
+visible = 7
+[unfinished]
+mode = 12
+ru = true
+words = 50
+seconds = 0
+vocabulary = 1000
+punctuation = true
+"#,
+    )
+    .unwrap();
+    assert!(c.display.half);
+    assert_eq!(c.display.visible, 7);
+    assert_eq!(c.display.scroll, Scroll::Static);
+    assert_eq!(c.unfinished.unwrap().full, FullText::default());
+    let mut next = c.clone();
+    next.full.toggle(2);
+    next.display.scroll = Scroll::Sentence;
+    let loaded: Config = toml::from_str(&toml::to_string(&next).unwrap()).unwrap();
+    assert_eq!(loaded.rules(), next.rules());
+    assert_eq!(loaded.display, next.display);
 }

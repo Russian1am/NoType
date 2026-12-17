@@ -1,6 +1,8 @@
 pub mod adaptive;
 pub mod corpus;
+pub mod full;
 pub mod learner;
+pub mod segments;
 pub mod typing;
 
 pub const RU: &str = "йцукенгшщзхъфывапролджэячсмитьбюё";
@@ -67,11 +69,12 @@ pub enum Mode {
     Retrain,
     Benchmark,
     Free,
+    Full,
 }
-pub const MODES: [Mode; 13] = {
+pub const MODES: [Mode; 14] = {
     use Mode::*;
     [
         Adaptive, Drill, Accuracy, Speed, Smooth, Review, Transfer, Code, Numbers, Learn, Retrain,
-        Benchmark, Free,
+        Benchmark, Free, Full,
     ]
 };

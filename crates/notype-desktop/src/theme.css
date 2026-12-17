@@ -1,4 +1,4 @@
-* {transition:none;animation:none;}
+button, check, entry, spinbutton, progressbar progress {transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;}
 window, popover contents, dropdown popover listview {
   background:@background@; color:@foreground@; font: 15px Sans;
 }
@@ -48,3 +48,12 @@ checkbutton {color:@foreground@;}
 .compact button.tool, .compact button.symbol {font-size:13px;padding:5px 3px;}
 .compact .brand {font-size:24px;}
 .compact spinbutton, .compact spinbutton button {padding:2px;}
+button.symbol.selected, button.tool.selected:hover {background:@selection@;border-color:@accent@;color:@accent@;}
+.warning, button.danger {color:@error@;}
+button.danger {border-color:@error@;}
+button.danger:disabled {opacity:0.4;}
+.danger-zone {padding:10px 14px;border:1px solid alpha(@error@,0.5);border-radius:10px;}
+.parts {padding:8px 12px;}
+.parts button.selected:disabled {opacity:0.72;}
+.tip {font-size:12px;color:@muted@;opacity:0.78;}
+.compact .key {min-width:28px;min-height:26px;font-size:14px;}

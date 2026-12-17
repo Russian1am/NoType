@@ -36,27 +36,27 @@ checkpoint() {
 target=$(checkpoint target)
 launch
 xdotool key F3
-dialog=$(timeout 5 xdotool search --onlyvisible --sync --name 'Статистика' | tail -1)
+dialog=$(timeout 5 xdotool search --onlyvisible --sync --name 'Statistics' | tail -1)
 xdotool windowfocus --sync "$dialog" key Escape
 sleep .2
 xdotool windowfocus --sync "$window" key F2
-dialog=$(timeout 5 xdotool search --onlyvisible --sync --name 'Настройки' | tail -1)
+dialog=$(timeout 5 xdotool search --onlyvisible --sync --name 'Settings' | tail -1)
 xdotool windowfocus --sync "$dialog" key Escape
 sleep .2
 xdotool windowfocus --sync "$window" key Escape F9 F9
 xdotool type 'sun'
 xdotool key F4
-dialog=$(timeout 5 xdotool search --onlyvisible --sync --name 'Цвета' | tail -1)
+dialog=$(timeout 5 xdotool search --onlyvisible --sync --name 'Colors' | tail -1)
 xdotool windowfocus --sync "$dialog"
 sleep .25
-xdotool mousemove --window "$dialog" 214 160 click 1 key ctrl+a
+xdotool mousemove --window "$dialog" 270 160 click 1 key ctrl+a
 xdotool type '#253245'
-xdotool mousemove --window "$dialog" 620 640 click 1
+xdotool mousemove --window "$dialog" 645 640 click 1
 sleep .3
 grep -q '#253245' "$tmp/config/notype/config.toml"
 xdotool windowfocus --sync "$window"
 # Queue a different length while there are already 16 typed characters.
-xdotool mousemove --window "$window" 280 183 click 1
+xdotool mousemove --window "$window" 245 175 click 1
 sleep .35
 grep -q '^words = 10$' "$tmp/config/notype/config.toml"
 grep -q '^\[unfinished\]' "$tmp/config/notype/config.toml"

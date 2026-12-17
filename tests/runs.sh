@@ -42,10 +42,11 @@ check_count() {
 }
 launch
 xdotool windowsize "$w" 920 720 key F2
-dialog=$(find_window '^Настройки$')
+dialog=$(find_window '^Settings$')
 xdotool windowfocus "$dialog"
 sleep .25
-xdotool mousemove --window "$dialog" 300 520 click 1
+eval "$(xdotool getwindowgeometry --shell "$dialog")"
+xdotool mousemove --window "$dialog" 300 "$((HEIGHT-42))" click 1
 sleep .35
 [[ $(find_window '^NoType$') == "$w" ]]
 xdotool getwindowgeometry "$w" | grep -q 920x720
@@ -64,7 +65,7 @@ sed -i 's/^seconds = 0/seconds = 1/' "$cfg"
 grep -q '^shape = 3' "$cfg"
 launch
 xdotool key F6
-dialog=$(find_window '^Забеги$')
+dialog=$(find_window '^Runs$')
 xdotool windowfocus "$dialog"
 sleep .4
 xdotool mousemove --window "$dialog" 200 44 click 1

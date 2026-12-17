@@ -235,9 +235,9 @@ fn expanded_vocabularies_are_unique_and_indexed() {
     ] {
         let bytes = compile(src, ru).unwrap();
         let c = Corpus::parse(Data::Built(bytes), ru).unwrap();
-        assert_eq!(c.size(), 12000);
+        assert_eq!(c.size(), 25000);
         assert_eq!(src.split_whitespace().count(), c.size());
-        for i in [0, 199, 5001, 11999] {
+        for i in [0, 199, 5001, 11999, 24999] {
             let w = c.word(i).unwrap();
             for gram in grams(w.ids) {
                 assert!(c.matching(gram).any(|n| n == i))
