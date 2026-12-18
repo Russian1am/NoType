@@ -56,6 +56,8 @@ pub struct Rules {
     pub vocabulary: usize,
     pub punctuation: bool,
     #[serde(default)]
+    pub capitals: bool,
+    #[serde(default)]
     pub full: FullText,
 }
 #[derive(Clone, Serialize, Deserialize)]
@@ -79,6 +81,8 @@ pub struct Config {
     pub seconds: u32,
     pub vocabulary: usize,
     pub punctuation: bool,
+    #[serde(default)]
+    pub capitals: bool,
     #[serde(default)]
     pub full: FullText,
     pub remember_free: bool,
@@ -104,11 +108,12 @@ impl Default for Config {
             raw_days: 30,
             weights: Weights::default(),
             seed: 8731,
-            mode: 0,
+            mode: Mode::Practice as usize,
             words: 25,
             seconds: 0,
             vocabulary: 12000,
             punctuation: false,
+            capitals: false,
             full: FullText::default(),
             remember_free: false,
             colors: Default::default(),
@@ -173,7 +178,7 @@ impl Config {
         }
         let mut c: Self = toml::from_str(&fs::read_to_string(path)?)?;
         c.english = true;
-        c.mode = c.mode.min(Mode::Full as usize);
+        c.mode = c.mode.min(Mode::Weak as usize);
         c.words = c.words.clamp(1, 300);
         c.seconds = c.seconds.min(300);
         c.vocabulary = c.vocabulary.clamp(200, 25000);
@@ -203,7 +208,7 @@ impl Config {
         if self.english { en } else { ru }
     }
     pub fn timed(&self) -> bool {
-        self.seconds > 0 && self.mode == 0
+        self.seconds > 0 && matches!(notype_core::MODES[self.mode], Mode::Adaptive | Mode::Exam)
     }
     pub fn rules(&self) -> Rules {
         Rules {
@@ -213,16 +218,18 @@ impl Config {
             seconds: self.seconds,
             vocabulary: self.vocabulary,
             punctuation: self.punctuation,
+            capitals: self.capitals,
             full: self.full,
         }
     }
     pub fn set_rules(&mut self, r: Rules) {
-        self.mode = r.mode.min(Mode::Full as usize);
+        self.mode = r.mode.min(Mode::Weak as usize);
         self.ru = r.ru;
         self.words = r.words.clamp(1, 300);
         self.seconds = r.seconds.min(300);
         self.vocabulary = r.vocabulary.clamp(200, 25000);
         self.punctuation = r.punctuation;
+        self.capitals = r.capitals;
         self.full = r.full;
         self.full.normalize();
     }

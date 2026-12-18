@@ -10,6 +10,7 @@ cargo test --workspace --locked
 cargo build --release --locked
 GTK_A11Y=none GSK_RENDERER=cairo xvfb-run -a cargo test -p notype-desktop -- --ignored --test-threads=1
 ./tests/x11.sh
+./tests/practice.sh
 ./tests/locking.sh
 ./tests/runs.sh
 ./tests/profiles.sh

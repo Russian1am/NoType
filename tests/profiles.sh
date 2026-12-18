@@ -13,31 +13,30 @@ sleep .35
 cfg=$tmp/config/notype/config.toml
 editor() {
  xdotool windowfocus "$w" key F4
- d=$(timeout 5 xdotool search --onlyvisible --sync --name '^Colors$' |tail -1)
- xdotool windowfocus "$d"
+ d=$w
  sleep .3
 }
 click() { xdotool mousemove --window "$d" "$1" "$2" click 1; sleep .2; }
-save() { click 645 640; sleep .25; }
+save() { click 200 410; sleep .25; }
 editor
-click 462 100
+click 85 362
 xdotool key ctrl+a type 'CustomA'
-click 270 160
+click 275 492
 xdotool key ctrl+a type '#253245'
 save
 grep -q CustomA "$cfg"
 editor
-click 546 108
+click 152 360
 xdotool key ctrl+a type 'CustomB'
 save
 grep -q CustomB "$cfg"
 editor
-click 142 99
+click 140 307
 xdotool key ctrl+a type 'Renamed'
 save
 grep -q Renamed "$cfg"
 editor
-click 630 110
+click 260 357
 save
 if grep -q Renamed "$cfg"; then exit 1; fi
 grep -q CustomA "$cfg"

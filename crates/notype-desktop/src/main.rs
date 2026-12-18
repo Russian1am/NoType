@@ -1,5 +1,8 @@
 mod benchmark;
 mod controls;
+mod flow;
+mod statistics;
+use flow::{Drawer, Exam, Flow};
 mod history;
 mod options;
 mod palette;
@@ -64,10 +67,10 @@ struct Practice {
     epoch: i64,
     saving: Cell<bool>,
     clock: Cell<bool>,
-    reserve: RefCell<String>,
+
     pending: Cell<bool>,
-    completed_words: Cell<usize>,
-    free: RefCell<String>,
+
+    flow: Flow,
     numbers: [gtk::Label; 3],
     hint: gtk::Label,
     keyboard: RefCell<Option<Keyboard>>,
@@ -78,6 +81,7 @@ struct Practice {
     zen_hint: gtk::Revealer,
     keyboard_reveal: gtk::Revealer,
     reset_pending: Cell<bool>,
+    backpressure: Cell<bool>,
     chrome: Vec<glib::WeakRef<gtk::Widget>>,
     count: gtk::Label,
     bench: bool,
@@ -85,6 +89,7 @@ struct Practice {
 }
 impl Practice {
     fn toggle_zen(&self) {
+        self.close_panel();
         self.zen.set(!self.zen.get());
         self.zen_hint.set_reveal_child(self.zen.get());
         if !self.zen.get() {
@@ -94,6 +99,7 @@ impl Practice {
             w.set_visible(!self.zen.get())
         }
         if !self.zen.get() {
+            self.bar.set_visible(self.mode() != Mode::Practice);
             self.refresh();
         }
         self.area.grab_focus();
@@ -108,8 +114,8 @@ impl Practice {
         let c = &*self.config.borrow();
         let mode = MODES[self.rules.get().mode];
         let complete = s.complete();
-        let visible = m.attempts > 0;
-        let meters = c.metrics && mode != Mode::Benchmark;
+        let visible = m.attempts > 0 || mode == Mode::Exam && self.flow.exam.get() == Exam::Running;
+        let meters = c.metrics && mode != Mode::Benchmark && !self.summary.is_visible();
         if self.showing_metrics.replace(Some(visible)) != Some(visible) {
             let opacity = if visible { 1. } else { 0. };
             if meters && let Some(panel) = self.numbers[0].parent() {
@@ -122,7 +128,9 @@ impl Practice {
             let next = s.target.get(m.pos).copied();
             keyboard.light(self.lit.replace(next), next);
         }
-        let fraction = if self.timed() {
+        let fraction = if mode == Mode::Practice {
+            0.
+        } else if self.timed() {
             (m.elapsed as f64 / 1e6 / self.rules.get().seconds as f64).min(1.)
         } else {
             m.pos as f64 / s.target.len() as f64
@@ -130,67 +138,30 @@ impl Practice {
         if self.bar.fraction() != fraction {
             self.bar.set_fraction(fraction);
         }
-        set_changed(&self.count, &format!("{} / {}", m.pos, s.target.len()));
+        if mode == Mode::Practice || self.timed() {
+            set_changed(&self.count, &format!("{} characters", m.retired + m.pos))
+        } else {
+            set_changed(&self.count, &format!("{} / {}", m.pos, s.target.len()));
+        }
         if meters {
             self.refresh_meters(m, mode, complete);
         }
-        let msg = if c.rules() != self.rules.get() {
-            c.t(
-                "Новые параметры со следующего забега",
-                "New settings apply next run",
-            )
-        } else if m.fatigue > 0.4 {
-            c.t("Попробуйте сделать перерыв", "Consider a short break")
+        let msg = if m.fatigue > 0.4 {
+            "Consider a short break"
         } else {
-            match mode {
-                Mode::Accuracy => c.t(
-                    "Цель   ·   98% с первой попытки",
-                    "Target   ·   98% first pass",
-                ),
-                Mode::Speed if !m.safe() => c.t(
-                    "Сначала 97% точности и менее 4% исправлений",
-                    "First reach 97% accuracy with fewer than 4% corrections",
-                ),
-                Mode::Smooth => c.t("Сохраняйте ровный ритм", "Keep a steady rhythm"),
-                Mode::Benchmark => c.t(
-                    "Новый текст   ·   без подсказок",
-                    "Unseen text   ·   no hints",
-                ),
-                Mode::Learn => c.t(
-                    "Цвета от краёв к центру   ·   мизинец, безымянный, средний, указательный",
-                    "Outside in   ·   little, ring, middle, index",
-                ),
-                _ if m.attempts == 0 => "",
-                _ => c.t("Тренировка", "Practice"),
-            }
+            ""
         };
-        if complete && matches!(mode, Mode::Benchmark | Mode::Speed | Mode::Accuracy) {
-            self.hint.set_text(&format!(
-                "{}   ·   {:.1} WPM   /   {:.1}%   ·   Enter",
-                if mode == Mode::Speed && !m.safe() {
-                    c.t("Сначала точность", "Accuracy first")
-                } else {
-                    modes(c)[self.rules.get().mode]
-                },
-                m.net(),
-                100. * m.accuracy()
-            ));
-        } else if m.attempts == 0 && mode == Mode::Adaptive {
+        if matches!(mode, Mode::Practice | Mode::Weak) && m.attempts == 0 {
             let review = weak(&s.model);
-            if review.is_empty() {
-                set_changed(&self.hint, msg);
-            } else {
-                set_changed(
-                    &self.hint,
-                    &format!("{}   ·   {review}", c.t("Для повторения", "Review")),
-                );
+            if !review.is_empty() {
+                set_changed(&self.hint, &format!("Review   ·   {review}"));
+                return;
             }
-        } else {
-            set_changed(&self.hint, msg)
         }
+        set_changed(&self.hint, msg);
     }
     fn refresh_meters(&self, m: typing::Metrics, mode: Mode, complete: bool) {
-        let values = if m.attempts == 0 {
+        let values = if m.attempts == 0 && mode != Mode::Exam {
             ["—".into(), "—".into(), "0:00".into()]
         } else {
             let sec = if self.timed() {
@@ -207,10 +178,12 @@ impl Practice {
                 } else {
                     format!("{:.0}", m.net())
                 },
-                if mode == Mode::Smooth {
+                if m.attempts == 0 {
+                    "—".into()
+                } else if mode == Mode::Smooth {
                     format!("{:.0}%", 100. * m.consistency)
                 } else {
-                    format!("{:.1}%", 100. * m.first_pass())
+                    format!("{:.1}%", 100. * m.accuracy())
                 },
                 format!("{}:{:02}", sec / 60, sec % 60),
             ]
@@ -224,7 +197,7 @@ impl Practice {
     }
     fn timed(&self) -> bool {
         let r = self.rules.get();
-        r.mode == 0 && r.seconds > 0
+        matches!(MODES[r.mode], Mode::Adaptive | Mode::Exam) && r.seconds > 0
     }
     fn active_config(&self) -> Config {
         let mut c = self.config.borrow().clone();
@@ -234,7 +207,7 @@ impl Practice {
     fn complete(&self) -> bool {
         let binding = self.area.imp().session.borrow();
         let s = binding.as_ref().unwrap();
-        s.expired || (!self.timed() && s.complete())
+        self.mode() != Mode::Practice && (s.expired || (!self.timed() && s.complete()))
     }
     fn batch(&self, finish: bool, force: bool) -> Option<Box<db::Batch>> {
         let mut binding = self.area.imp().session.borrow_mut();
@@ -260,7 +233,7 @@ impl Practice {
                 punctuation: if mode == Mode::Full {
                     r.full.punctuation
                 } else {
-                    r.mode == 0 && r.punctuation
+                    r.punctuation
                 },
                 full: (mode == Mode::Full).then_some(r.full),
                 visible: c.display.half.then_some(c.display.visible as usize),
@@ -275,14 +248,17 @@ impl Practice {
         }
         if let Some(state) = &mut b.progress {
             state.seed = self.sel.borrow().as_ref()?.seed;
-            state.reserve = self.reserve.borrow().clone();
+
             state.last_us = self.micros();
         }
         if mode == Mode::Free || c.raw_days == 0 {
-            b.events.clear();
+            b.keep_raw = false;
         }
-        if finish && mode == Mode::Adaptive && r.vocabulary == 12000 && r == c.rules() {
-            b.next = Some(self.reserve.borrow().clone());
+        if mode == Mode::Exam {
+            b.done = finish && (s.expired || (!self.timed() && s.complete())) && s.m.attempts > 0;
+            if !b.done {
+                b.details = None;
+            }
         }
         Some(b)
     }
@@ -291,7 +267,8 @@ impl Practice {
             return;
         };
         let finish = closing
-            && (self.complete()
+            && (self.mode() == Mode::Exam
+                || self.complete()
                 || self.rules.get().mode == 12 && !self.config.borrow().remember_free);
         let Some(b) = self.batch(finish, closing) else {
             return;
@@ -307,7 +284,13 @@ impl Practice {
             let s = binding.as_mut().unwrap();
             s.events = b.events;
             s.model.requeue(b.skills);
-            self.hint.set_text("SQLite · save failed");
+            drop(binding);
+            self.backpressure.set(true);
+            self.sync_gate();
+            self.hint.set_text("Save queue full · Waiting for storage");
+        } else if self.backpressure.replace(false) {
+            self.sync_gate();
+            self.refresh();
         }
     }
     fn schedule(self: &Rc<Self>) {
@@ -325,51 +308,19 @@ impl Practice {
                 let Some(sel) = selection.as_mut() else {
                     return;
                 };
-                let binding = p.area.imp().session.borrow();
-                let s = binding.as_ref().unwrap();
-                let completed = p.completed_words.take();
-                if completed > 0
-                    && matches!(
-                        sel.mode,
-                        Mode::Adaptive
-                            | Mode::Speed
-                            | Mode::Accuracy
-                            | Mode::Review
-                            | Mode::Smooth
-                            | Mode::Drill
-                            | Mode::Retrain
-                    )
-                {
-                    sel.ease = s.m.attempts >= 10 && !s.m.safe();
-                    let mut reserve = p.reserve.borrow_mut();
-                    let limit = if sel.mode == Mode::Drill {
-                        7
-                    } else {
-                        p.rules.get().words.min(50)
-                    };
-                    let mut available = limit.saturating_sub(reserve.split_whitespace().count());
-                    for _ in 0..completed {
-                        if available == 0 {
-                            break;
-                        }
-                        if let Some(word) = sel.pick(&s.model, now()) {
-                            available -= 1;
-                            if !reserve.is_empty() {
-                                reserve.push(' ')
-                            }
-                            reserve.push_str(word)
-                        }
-                    }
+                let mut binding = p.area.imp().session.borrow_mut();
+                let s = binding.as_mut().unwrap();
+                let slide = sel.mode == Mode::Practice && s.needs_block();
+                let extend = p.timed() && !s.expired && s.target.len() - s.m.pos < 100;
+                if slide || extend {
+                    let block =
+                        lesson::punctuate(&p.active_config(), sel.block(&s.model, now(), 30));
+                    drop(binding);
+                    p.area.append_block(&block, slide);
+                } else {
+                    drop(binding);
                 }
-                let extend = p.timed() && !s.expired && s.target.len() - s.m.pos < 80;
-                drop(binding);
                 drop(selection);
-                if extend {
-                    let rest = p.reserve.take();
-                    if !rest.is_empty() {
-                        p.area.extend(&lesson::punctuate(&p.active_config(), rest))
-                    }
-                }
                 if p.complete() && !p.bench {
                     p.next();
                     return;
@@ -400,11 +351,32 @@ impl Practice {
             return;
         }
         self.generation.set(self.generation.get() + 1);
+        self.backpressure.set(false);
         self.clock.set(false);
         self.controls.set_sensitive(false);
         let old = self.active_config();
-        let mut c = self.config.borrow().clone();
-        let done = !reset && self.complete();
+        let c = self.config.borrow().clone();
+        let done = !reset
+            && self.complete()
+            && (old.mode != Mode::Exam as usize
+                || self
+                    .area
+                    .imp()
+                    .session
+                    .borrow()
+                    .as_ref()
+                    .unwrap()
+                    .m
+                    .attempts
+                    > 0);
+        if old.mode == Mode::Exam as usize {
+            self.flow.exam.set(if done {
+                Exam::Finished
+            } else {
+                Exam::Cancelled
+            });
+        }
+        self.sync_gate();
         let batch = if reset {
             self.summary.set_visible(false);
             None
@@ -438,9 +410,7 @@ impl Practice {
             }
             std::mem::take(&mut s.model)
         };
-        let free = self.free.borrow().clone();
-        let reserve = self.reserve.take();
-        self.completed_words.set(0);
+
         let weak = Rc::downgrade(self);
         let task = gtk::gio::spawn_blocking(move || -> std::result::Result<_, String> {
             let mut receipt = None;
@@ -460,23 +430,14 @@ impl Practice {
                 model = db::load(&db, c.profile()).map_err(|e| e.to_string())?;
             }
             let changed = reset || old.rules() != c.rules();
-            if changed || MODES[c.mode] == Mode::Learn {
+            if changed {
                 sel = lesson::selector(&c, &model);
             }
-            let requested = c.mode;
-            let next = lesson::create(
-                &mut c,
-                model,
-                &mut sel,
-                if changed { "" } else { &reserve },
-                &free,
-                |profile, name| Ok(sender.reserve(profile, name)?),
-            )
-            .map_err(|e| e.to_string())?;
+            let next = lesson::create(&c, model, &mut sel).map_err(|e| e.to_string())?;
             if let Some(rx) = receipt {
                 rx.recv().map_err(|_| "SQLite save failed")?;
             }
-            Ok((next, sel, c.rules(), requested != c.mode))
+            Ok((next, sel, c.rules()))
         });
         glib::spawn_future_local(async move {
             let result = task.await;
@@ -484,25 +445,26 @@ impl Practice {
                 return;
             };
             match result {
-                Ok(Ok((session, sel, rules, exhausted))) => {
+                Ok(Ok((session, sel, rules))) => {
                     let changed = p.rules.replace(rules) != rules;
                     p.sel.replace(Some(sel));
+                    p.area.imp().continuous.set(p.mode() == Mode::Practice);
                     p.area.set(session);
                     if changed || reset {
                         fade(&p.area);
                     }
                     p.started.set(now());
                     p.preparing.set(false);
+                    if !p.summary.is_visible() {
+                        p.flow.exam.set(Exam::Ready);
+                    }
                     p.summary.set_sensitive(true);
                     if p.reset_pending.take() {
                         p.prepare(true);
                         return;
                     }
                     p.controls.set_sensitive(true);
-                    if exhausted {
-                        p.config.borrow_mut().mode = rules.mode;
-                    }
-                    if changed || exhausted {
+                    if changed {
                         p.rebuild();
                         p.persist();
                     }
@@ -510,10 +472,10 @@ impl Practice {
                     if reset {
                         p.hint.set_text("Statistics reset");
                     }
-                    if exhausted {
-                        p.hint.set_text(lesson::EXHAUSTED);
+                    if p.flow.panel.get().is_none() {
+                        p.area.grab_focus();
                     }
-                    p.area.grab_focus();
+                    p.sync_gate();
                 }
                 failure => {
                     let message = match failure {
@@ -531,7 +493,7 @@ impl Practice {
         });
     }
     fn key(self: &Rc<Self>, k: gdk::Key, physical: u32, mods: gdk::ModifierType, up: bool) {
-        if self.preparing.get() || self.summary.is_visible() {
+        if !self.available() {
             return;
         }
         let begin = Instant::now();
@@ -585,43 +547,11 @@ impl Practice {
             },
             self.epoch + (us - self.offset) as i64 / 1_000_000,
         );
-        if attempts == 0 && s.m.attempts > 0 {
+        if attempts == 0 && s.m.attempts > 0 && self.mode() != Mode::Exam {
             self.started.set(now());
         }
-        if s.m.attempts > attempts && (s.complete() || s.target[s.m.pos - 1].is_whitespace()) {
-            self.completed_words.set(self.completed_words.get() + 1)
-        }
-        if changed && self.timed() && !self.clock.replace(true) {
-            let weak = Rc::downgrade(self);
-            let generation = self.generation.get();
-            glib::timeout_add_local(Duration::from_millis(100), move || {
-                let Some(p) = weak.upgrade() else {
-                    return glib::ControlFlow::Break;
-                };
-                if p.generation.get() != generation || p.preparing.get() {
-                    return glib::ControlFlow::Break;
-                }
-                let mut binding = p.area.imp().session.borrow_mut();
-                let s = binding.as_mut().unwrap();
-                if s.expired || s.m.attempts == 0 {
-                    p.clock.set(false);
-                    return glib::ControlFlow::Break;
-                }
-                let limit = u64::from(p.rules.get().seconds) * 1000000;
-                let elapsed = s.elapsed_at(p.micros()).min(limit);
-                let update = elapsed / 1000000 != s.m.elapsed / 1000000 || elapsed == limit;
-                s.m.elapsed = elapsed;
-                s.expired = elapsed == limit;
-                if update {
-                    drop(binding);
-                    if elapsed == limit {
-                        p.next();
-                        return glib::ControlFlow::Break;
-                    }
-                    p.refresh();
-                }
-                glib::ControlFlow::Continue
-            });
+        if changed && !self.clock.get() {
+            self.start_timer();
         }
         if changed {
             self.area.imp().hidden.set(false);
@@ -656,12 +586,17 @@ fn startup_rules(
             saved = read(c)?;
         }
     }
-    if MODES[c.mode] == Mode::Free && saved.is_none() {
-        c.mode = Mode::Adaptive as usize;
-        saved = read(c)?;
+    // A 0.4 checkpoint is playable once. Its mode ID remains historical.
+    if desired.mode < Mode::Practice as usize {
+        desired.mode = match MODES[desired.mode] {
+            Mode::Benchmark => Mode::Exam,
+            Mode::Drill | Mode::Review => Mode::Weak,
+            _ => Mode::Practice,
+        } as usize;
     }
-    if MODES[desired.mode] == Mode::Free && MODES[c.mode] != Mode::Free {
-        desired.mode = Mode::Adaptive as usize;
+    if saved.is_none() && c.mode < Mode::Practice as usize {
+        c.set_rules(desired.rules());
+        saved = read(c)?;
     }
     Ok((desired, saved))
 }
@@ -688,7 +623,7 @@ fn pending_settings_reuse_checkpoint_and_fallback() {
     assert_eq!(calls, 1);
     assert_eq!(saved.unwrap().id, 7);
     assert_eq!(c.rules(), pending);
-    assert_eq!(desired.mode, Mode::Adaptive as usize);
+    assert_eq!(desired.mode, Mode::Practice as usize);
     c.mode = Mode::Free as usize;
     c.unfinished = Some(pending);
     let mut tried = Vec::new();
@@ -698,35 +633,30 @@ fn pending_settings_reuse_checkpoint_and_fallback() {
     })
     .unwrap();
     assert!(saved.is_none());
-    assert_eq!(tried, [Mode::Learn, Mode::Free, Mode::Adaptive]);
+    assert_eq!(tried, [Mode::Learn, Mode::Free, Mode::Practice]);
     assert_eq!(desired.mode, c.mode);
 }
 
 fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     let c = &mut config;
     let path = dir("DATA").join("notype.db");
-    let mut conn = db::open(&path, c.full_sync)?;
-    let (mut desired, saved) = startup_rules(c, |active| {
+    let conn = db::open(&path, c.full_sync)?;
+    let (desired, saved) = startup_rules(c, |active| {
         Ok(db::resume(&conn, active.profile(), MODES[active.mode])?)
     })?;
-    let requested = c.mode;
     let m = db::load(&conn, c.profile())?;
     let mut sel = lesson::selector(c, &m);
     let mut resume_id = None;
     let mut started = now();
     let mut offset = 0;
-    let mut remaining = String::new();
-    let mut custom = String::new();
+
     let resumed = saved.is_some();
-    let s = if let Some(mut item) = saved {
+    let s = if let Some(item) = saved {
         resume_id = Some(item.id);
         started = item.started;
         offset = item.state.last_us;
-        remaining = std::mem::take(&mut item.state.reserve);
+
         sel.seed = item.state.seed;
-        if c.mode == 12 {
-            custom = item.state.target.clone();
-        }
         notype_core::typing::Session::restore(
             item.state,
             c.ru,
@@ -734,20 +664,8 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
             !matches!(MODES[c.mode], Mode::Benchmark | Mode::Free),
         )
     } else {
-        let reserve = if c.mode == 0 && c.vocabulary == 12000 {
-            db::cached(&conn, c.profile())?.unwrap_or_default()
-        } else {
-            String::new()
-        };
-        lesson::create(c, m, &mut sel, &reserve, &custom, |profile, name| {
-            Ok(db::reserve(&mut conn, profile, name)?)
-        })?
+        lesson::create(c, m, &mut sel)?
     };
-    let exhausted = requested != c.mode;
-    if exhausted {
-        desired.mode = c.mode;
-        desired.save()?;
-    }
     let win = gtk::Window::builder()
         .title("NoType")
         .default_width(1125)
@@ -765,8 +683,9 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     });
     area.add_controller(focus);
     area.set_vexpand(true);
-    area.set_size_request(320, 68);
+    area.set_size_request(420, 68);
     area.set_overflow(gtk::Overflow::Hidden);
+    area.imp().continuous.set(MODES[c.mode] == Mode::Practice);
     area.set(s);
     let provider = theme(c, &area);
     let body = Panel::new(Vertical, 8);
@@ -776,28 +695,35 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     let surface = gtk::Overlay::new();
     surface.set_child(Some(&body));
     win.set_child(Some(&surface));
-    let tips = Panel::new(Horizontal, 18);
+    let tips = Panel::new(Horizontal, 0);
     tips.set_valign(gtk::Align::Start);
     tips.set_halign(gtk::Align::Center);
     tips.set_margin_top(4);
+
     tips.set_can_target(false);
     let zen_hint = revealer();
     let fullscreen_hint = revealer();
     zen_hint.set_child(Some(&label("Press F9 to exit Zen mode", "tip")));
     fullscreen_hint.set_child(Some(&label("Press F11 to exit fullscreen", "tip")));
+    for tip in [&zen_hint, &fullscreen_hint] {
+        let text = tip.child().unwrap();
+        text.set_margin_start(8);
+        text.set_margin_end(8);
+    }
     tips.append(&zen_hint);
     tips.append(&fullscreen_hint);
     surface.add_overlay(&tips);
     win.connect_fullscreened_notify(move |w| fullscreen_hint.set_reveal_child(w.is_fullscreen()));
     body.set_margin_top(24);
     let controls = Panel::new(Vertical, 10);
-    controls.set_halign(gtk::Align::Center);
+    controls.set_hexpand(true);
     let top = gtk::ScrolledWindow::builder()
         .child(&controls)
         .vscrollbar_policy(gtk::PolicyType::Never)
         .hscrollbar_policy(gtk::PolicyType::Automatic)
         .build();
     let weak_controls = body.downgrade();
+    top.set_hscrollbar_policy(gtk::PolicyType::External);
     top.hadjustment().connect_changed(move |adjustment| {
         if let Some(panel) = weak_controls.upgrade() {
             if adjustment.page_size() < 970. {
@@ -808,6 +734,12 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
         }
     });
     body.append(&top);
+    let center = gtk::Overlay::new();
+    center.set_vexpand(true);
+    let content = Panel::new(Vertical, 8);
+    center.set_child(Some(&content));
+    body.append(&center);
+    let body = content;
     let meters = Panel::new(Horizontal, 10);
     meters.set_halign(gtk::Align::Center);
     let labels = [label("WPM", "dim"), label("", "dim"), label("", "dim")];
@@ -839,7 +771,11 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     summary.set_valign(gtk::Align::Center);
     status.add_overlay(&summary);
     status.set_measure_overlay(&summary, true);
-    body.append(&area);
+    let field = gtk::Overlay::new();
+    field.set_child(Some(&area));
+    field.set_vexpand(true);
+    body.append(&field);
+    let flow = Flow::new(&center, &field);
     let bar = gtk::ProgressBar::new();
     body.append(&bar);
     let info = Panel::new(Horizontal, 8);
@@ -850,11 +786,12 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     let count = label("", "dim");
     info.append(&hint);
     info.append(&count);
-    body.append(&info);
+
     let keyboard_slot = Panel::new(Vertical, 0);
     let keyboard_reveal = revealer();
     keyboard_reveal.set_child(Some(&keyboard_slot));
     body.append(&keyboard_reveal);
+    body.append(&info);
     let chrome: [gtk::Widget; 5] = [
         top.upcast(),
         strip.upcast(),
@@ -885,11 +822,11 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
         saving: Cell::new(false),
         clock: Cell::new(false),
         origin: Instant::now(),
-        reserve: RefCell::new(remaining),
+
         pending: Cell::new(false),
-        completed_words: Cell::new(0),
+
         sel: RefCell::new(Some(sel)),
-        free: RefCell::new(custom),
+        flow,
         numbers,
         hint,
         keyboard: RefCell::default(),
@@ -901,6 +838,7 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
         zen_hint,
         keyboard_reveal,
         reset_pending: Cell::new(false),
+        backpressure: Cell::new(false),
         chrome: chrome.iter().map(|w| w.downgrade()).collect(),
         bench,
         samples: RefCell::new(Vec::new()),
@@ -913,54 +851,40 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     });
     p.rebuild();
     p.refresh();
-    if exhausted {
-        p.hint.set_text(lesson::EXHAUSTED);
-    }
     if resumed {
         p.hint
             .set_text(c.t("Продолжайте с курсора", "Resume at the caret"));
     }
     let main = glib::MainLoop::new(None, false);
     let keys = gtk::EventControllerKey::new();
+    // A held Space must not repeat into the first character after countdown.
+    let held = Rc::new(RefCell::new(std::collections::HashSet::new()));
+    keys.set_propagation_phase(gtk::PropagationPhase::Capture);
     {
         let p = p.clone();
         let parent = win.downgrade();
+        let held = held.clone();
         keys.connect_key_pressed(move |_, k, id, mods| {
             use glib::Propagation::*;
             let win = parent.upgrade().unwrap();
+            if !p.available() && p.area.has_focus() && k.to_unicode().is_some() {
+                held.borrow_mut().insert(id);
+            } else if p.available() && !held.borrow().is_empty() && held.borrow().contains(&id) {
+                return Stop;
+            }
             match k {
-                gdk::Key::F2 | gdk::Key::F3 | gdk::Key::F4 | gdk::Key::F5 | gdk::Key::F6
-                    if !mods.contains(gdk::ModifierType::ALT_MASK) =>
-                {
-                    if !p.preparing.get() {
-                        let index = [
-                            gdk::Key::F2,
-                            gdk::Key::F3,
-                            gdk::Key::F4,
-                            gdk::Key::F5,
-                            gdk::Key::F6,
-                        ]
-                        .iter()
-                        .position(|v| *v == k)
-                        .unwrap();
-                        let button = p.keys.borrow()[index].clone();
-                        button.emit_clicked();
-                    }
+                gdk::Key::F2 => p.panel(Drawer::Settings),
+                gdk::Key::F3 => p.panel(Drawer::Statistics),
+                gdk::Key::F4 if !mods.contains(gdk::ModifierType::ALT_MASK) => {
+                    p.panel(Drawer::Themes)
                 }
-                gdk::Key::Return | gdk::Key::KP_Enter if p.summary.is_visible() => p.advance(),
+                gdk::Key::F6 => p.panel(Drawer::Runs),
                 gdk::Key::F9 => p.toggle_zen(),
-                gdk::Key::F11 => {
-                    if win.is_fullscreen() {
-                        win.unfullscreen()
-                    } else {
-                        win.fullscreen()
-                    }
-                }
-
-                gdk::Key::Escape => {
-                    p.area.grab_focus();
-                }
+                gdk::Key::F11 => p.fullscreen(),
+                gdk::Key::Escape => p.close_panel(),
                 gdk::Key::F4 if mods.contains(gdk::ModifierType::ALT_MASK) => win.close(),
+                _ if p.flow.panel.get().is_some() => return Proceed,
+                gdk::Key::F5 => p.advance(),
                 gdk::Key::Tab | gdk::Key::ISO_Left_Tab => return Proceed,
                 _ if !p.area.has_focus()
                     || mods.intersects(
@@ -971,7 +895,12 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
                 {
                     return Proceed;
                 }
-                gdk::Key::Return | gdk::Key::KP_Enter => p.advance(),
+                gdk::Key::space if !p.available() => p.start_exam(),
+                gdk::Key::Return | gdk::Key::KP_Enter
+                    if p.available() || p.summary.is_visible() =>
+                {
+                    p.advance()
+                }
                 _ => p.key(k, id, mods, false),
             }
             Stop
@@ -979,14 +908,18 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     }
     {
         let p = p.clone();
-        keys.connect_key_released(move |_, k, id, m| p.key(k, id, m, true));
+        keys.connect_key_released(move |_, k, id, m| {
+            if !held.borrow_mut().remove(&id) {
+                p.key(k, id, m, true);
+            }
+        });
     }
     win.add_controller(keys);
     {
-        let p = p.clone();
-        win.connect_is_active_notify(move |w| {
-            if !w.is_active() {
-                p.area.imp().session.borrow_mut().as_mut().unwrap().blur()
+        let weak = Rc::downgrade(&p);
+        p.area.connect_has_focus_notify(move |_| {
+            if let Some(p) = weak.upgrade() {
+                p.sync_gate()
             }
         });
     }
@@ -1004,6 +937,9 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
             let Some(p) = weak.upgrade() else {
                 return glib::ControlFlow::Break;
             };
+            if p.backpressure.get() && !p.preparing.get() {
+                p.flush(false);
+            }
             let busy = p
                 .worker
                 .borrow()
@@ -1018,34 +954,14 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     {
         let main = main.clone();
         let weak = Rc::downgrade(&p);
-        win.connect_close_request(move |win| {
-            if weak.upgrade().is_some_and(|p| {
-                p.worker
+        win.connect_close_request(move |_| {
+            if let Some(p) = weak.upgrade()
+                && p.worker
                     .borrow()
                     .as_ref()
                     .is_some_and(db::Worker::waiting_for_lock)
-            }) {
-                let prompt = gtk::MessageDialog::builder()
-                    .transient_for(win)
-                    .modal(true)
-                    .destroy_with_parent(true)
-                    .title("Database busy")
-                    .text("NoType is still waiting to save")
-                    .secondary_text(
-                        "Close other database editors. Quitting now may lose unsaved progress.",
-                    )
-                    .build();
-                prompt.add_button("Keep waiting", gtk::ResponseType::Cancel);
-                prompt.add_button("Quit anyway", gtk::ResponseType::Accept);
-                prompt.set_default_response(gtk::ResponseType::Cancel);
-                let main = main.clone();
-                prompt.connect_response(move |prompt, response| {
-                    prompt.destroy();
-                    if response == gtk::ResponseType::Accept {
-                        main.quit();
-                    }
-                });
-                prompt.present();
+            {
+                p.busy(&main);
             } else {
                 main.quit();
             }
@@ -1055,6 +971,7 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     let created = start.elapsed();
     win.present();
     p.area.grab_focus();
+    p.sync_gate();
     let ready = start.elapsed();
     if bench {
         benchmark::schedule(main.clone(), p.clone(), start, created, ready);

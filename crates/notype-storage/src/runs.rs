@@ -64,8 +64,11 @@ pub struct Run {
     pub correct: u32,
     pub details: Option<Details>,
 }
-/// The list never reads the exercise text or parses the JSON payloads.
+/// Fetch only card fields. SQLite counts mistakes without loading the text.
 pub struct Summary {
+    pub ru: bool,
+    pub seconds: f64,
+    pub errors: Option<u32>,
     pub id: i64,
     pub date: String,
     pub mode: usize,
@@ -75,7 +78,7 @@ pub struct Summary {
 
 pub fn summaries(db: &Connection, before: i64) -> Result<Vec<Summary>> {
     let mut query = db.prepare(
-        "SELECT id, datetime(started,'unixepoch','localtime'), mode, net, accuracy
+        "SELECT id, datetime(started,'unixepoch','localtime'), mode, net, accuracy, us, (SELECT CASE WHEN json_valid(mistakes) THEN json_array_length(mistakes) END FROM run_details WHERE session=id),profile%2
          FROM sessions WHERE done=1 AND id<? ORDER BY id DESC LIMIT 30",
     )?;
     query
@@ -86,6 +89,9 @@ pub fn summaries(db: &Connection, before: i64) -> Result<Vec<Summary>> {
                 mode: r.get(2)?,
                 wpm: r.get(3)?,
                 accuracy: r.get(4)?,
+                seconds: r.get::<_, u64>(5)? as f64 / 1e6,
+                errors: r.get(6)?,
+                ru: r.get(7)?,
             })
         })?
         .collect()

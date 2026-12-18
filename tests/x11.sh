@@ -35,31 +35,25 @@ checkpoint() {
 [[ $(checkpoint metrics.pos) == 13 ]]
 target=$(checkpoint target)
 launch
-xdotool key F3
-dialog=$(timeout 5 xdotool search --onlyvisible --sync --name 'Statistics' | tail -1)
-xdotool windowfocus --sync "$dialog" key Escape
-sleep .2
-xdotool windowfocus --sync "$window" key F2
-dialog=$(timeout 5 xdotool search --onlyvisible --sync --name 'Settings' | tail -1)
-xdotool windowfocus --sync "$dialog" key Escape
-sleep .2
-xdotool windowfocus --sync "$window" key Escape F9 F9
+for key in F2 F3 F4 F6; do
+    xdotool key "$key"
+    sleep .25
+    [[ $(xdotool getwindowfocus) == "$window" ]]
+    xdotool type 'ignored'
+    xdotool key Escape
+    sleep .25
+done
+xdotool key F9 F11 F9 F11
 xdotool type 'sun'
-xdotool key F4
-dialog=$(timeout 5 xdotool search --onlyvisible --sync --name 'Colors' | tail -1)
-xdotool windowfocus --sync "$dialog"
-sleep .25
-xdotool mousemove --window "$dialog" 270 160 click 1 key ctrl+a
-xdotool type '#253245'
-xdotool mousemove --window "$dialog" 645 640 click 1
+sleep .4
+[[ $(checkpoint metrics.pos) == 16 ]]
+# Applying display-only preferences preserves the exercise.
+xdotool key F2
 sleep .3
-grep -q '#253245' "$tmp/config/notype/config.toml"
-xdotool windowfocus --sync "$window"
-# Queue a different length while there are already 16 typed characters.
-xdotool mousemove --window "$window" 245 175 click 1
-sleep .35
-grep -q '^words = 10$' "$tmp/config/notype/config.toml"
-grep -q '^\[unfinished\]' "$tmp/config/notype/config.toml"
+xdotool mousemove --window "$window" 80 513 click 1
+xdotool mousemove --window "$window" 180 728 click 1
+sleep .4
+grep -q '^half = true' "$tmp/config/notype/config.toml"
 stop_app
 [[ $(checkpoint metrics.pos) == 16 && $(checkpoint target) == "$target" ]]
 [[ $(sqlite3 "$db" 'SELECT count(*) FROM sessions') == 1 ]]
@@ -79,10 +73,10 @@ xdotool type 'end'
 sleep .25
 stop_app
 [[ $(checkpoint metrics.pos) == 3 ]]
-[[ $(checkpoint target | wc -w) == 10 ]]
+[[ $(checkpoint target | wc -w) == 60 ]]
 [[ $(sqlite3 "$db" 'SELECT count(*) FROM sessions') == 2 ]]
 ./run.sh --backup "$tmp/backup.db"
 [[ $(sqlite3 "$tmp/backup.db" 'PRAGMA integrity_check') == ok ]]
 ./run.sh --export > "$tmp/export.csv"
 [[ $(wc -l < "$tmp/export.csv") == 3 ]]
-echo 'X11 input, restart, dialogs, backup and CSV passed'
+echo 'X11 input, restart, panel isolation, backup and CSV passed'

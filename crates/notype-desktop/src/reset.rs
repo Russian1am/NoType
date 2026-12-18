@@ -1,6 +1,6 @@
 use crate::{
     Practice,
-    ui::{button, label, modal},
+    ui::{button, label},
 };
 use gtk::prelude::*;
 use std::rc::Rc;
@@ -8,9 +8,19 @@ const PHRASE: &str = "Я подтверждаю сброс статистики"
 fn exact(s: &str) -> bool {
     s == PHRASE
 }
-pub fn dialog(parent: &gtk::Window, p: &Rc<Practice>) {
-    let (win, body) = modal(parent, "Reset statistics");
-    win.set_default_width(480);
+pub fn controls(parent: &gtk::Box, p: &Rc<Practice>) {
+    let open = button("Reset statistics…");
+    open.add_css_class("danger");
+    parent.append(&open);
+    let body = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    body.set_visible(false);
+    parent.append(&body);
+    let weak = body.downgrade();
+    open.connect_clicked(move |_| {
+        if let Some(body) = weak.upgrade() {
+            body.set_visible(true)
+        }
+    });
     let warning = label(
         "Delete all runs, progress, key statistics and review history for every language? This cannot be undone.",
         "warning",
@@ -51,32 +61,23 @@ pub fn dialog(parent: &gtk::Window, p: &Rc<Practice>) {
         }
     });
     let cancel = button("Cancel");
-    let w = win.downgrade();
+    let weak = Rc::downgrade(p);
     cancel.connect_clicked(move |_| {
-        if let Some(w) = w.upgrade() {
-            w.close();
+        if let Some(p) = weak.upgrade() {
+            p.close_panel()
         }
     });
     body.append(&cancel);
     let weak = Rc::downgrade(p);
-    let w = win.downgrade();
-    let settings = parent.downgrade();
     erase.connect_clicked(move |_| {
-        if !exact(&entry.text()) || !WidgetExt::is_visible(&entry) {
-            return;
-        }
-        if let Some(p) = weak.upgrade() {
-            if let Some(w) = w.upgrade() {
-                w.destroy();
-            }
-            if let Some(w) = settings.upgrade() {
-                w.destroy();
-            }
+        if exact(&entry.text())
+            && WidgetExt::is_visible(&entry)
+            && let Some(p) = weak.upgrade()
+        {
+            p.close_panel();
             p.prepare(true);
         }
     });
-    win.present();
-    cancel.grab_focus();
 }
 #[test]
 fn confirmation_requires_exact_text() {

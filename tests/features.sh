@@ -17,58 +17,52 @@ pid=$!
 w=$(findwin NoType)
 xdotool windowfocus --sync "$w"
 sleep .35
-click "$w" 398 112
-click "$w" 873 112
-grep '^mode = 13' "$cfg"
+xdotool key F2
+sleep .4
+click "$w" 80 436
+click "$w" 80 476
+click "$w" 80 513
+click "$w" 180 728
+grep '^mode = 14' "$cfg"
 grep '^half = true' "$cfg"
-click "$w" 826 112
-grep -A3 '^\[full\]' "$cfg" | grep -q '^punctuation = false'
-# The lower Punctuation toggle mirrors !? in the main menu.
-click "$w" 630 223
-grep -A3 '^\[full\]' "$cfg" | grep -q '^punctuation = true'
-xdotool windowfocus "$w" key F2
-d=$(findwin Settings)
-xdotool windowfocus "$d"
-sleep .28
-click "$d" 182 511
-grep '^half = false' "$cfg"
-xdotool key Escape
-sleep .2
+grep '^capitals = true' "$cfg"
+grep '^punctuation = true' "$cfg"
 xdotool windowfocus "$w" type 'wrong'
 sleep .45
 check_pos(){
     [[ $(sqlite3 "$db" "SELECT json_extract(CAST(state AS TEXT),'$.metrics.pos') FROM resume") == 5 ]]
 }
 check_pos
-xdotool key F2
-d=$(findwin Settings)
-xdotool windowfocus "$d"
-sleep .28
+bottom(){
+    xdotool mousemove --window "$w" 150 510 click --repeat 18 --delay 30 5
+    sleep .4
+}
 confirm_intent(){
-    click "$d" 637 608
-    r=$(findwin "Reset statistics")
-    xdotool windowfocus "$r"
-    sleep .25
-    click "$r" 200 146
+    xdotool key F2
+    sleep .4
+    bottom
+    click "$w" 140 712
+    bottom
+    click "$w" 180 663
+    bottom
 }
 confirm_intent
 xdotool type --delay 35 'Я подтверждаю сброс статистики '
-click "$r" 200 236
+click "$w" 160 665
 check_pos
 xdotool key Escape
-sleep .3
+sleep .35
 check_pos
-xdotool windowfocus "$d"
 confirm_intent
 xdotool type --delay 35 'Я подтверждаю сброс статистики'
-click "$r" 200 236
+click "$w" 160 665
 sleep .4
 [[ $(sqlite3 "$db" "SELECT count(*) FROM sessions") == 0 ]]
 [[ $(sqlite3 "$db" "SELECT count(*) FROM skill_states") == 0 ]]
-grep -q '^mode = 13' "$cfg"
+grep -q '^mode = 14' "$cfg"
 xdotool windowfocus "$w" type 'start'
 sleep .45
 check_pos
 xdotool key alt+F4
 wait "$pid"
-echo 'Full text, Blind Mode, reset safeguards and new practice passed'
+echo 'Generation, Blind Mode, reset safeguards and new practice passed'

@@ -1,8 +1,8 @@
 use crate::{
     config::{Config, dir},
-    ui::{label, modal, modes},
+    ui::{label, modes},
 };
-use gtk::{glib, prelude::*};
+use gtk::{Box as Panel, Orientation::*, glib, prelude::*};
 use notype_storage::{self as db, Run};
 
 // Mistakes are stored in scalar order. Pango needs byte offsets. Share
@@ -42,29 +42,15 @@ fn unicode_error_ranges() {
     assert_eq!(error_ranges(text, &[usize::MAX]).count(), 0);
 }
 
-fn detail(parent: &gtk::Window, c: &Config, r: &Run) {
-    let (win, body) = modal(parent, &r.date);
-    let mode = modes(c).get(r.mode).copied().unwrap_or("—");
-    let lang = if r.ru { "RU" } else { "EN" };
+fn detail(body: &Panel, c: &Config, r: &Run) {
     body.append(&label(
-        &format!("{mode}   ·   {lang}   ·   {:.2} s", r.seconds),
+        &format!("{:.0} CPM   ·   {} correct", r.cpm, r.correct),
         "tag",
-    ));
-    body.append(&label(
-        &format!(
-            "{:.1} WPM     {:.1} CPM     {:.1}%     {} {}",
-            r.wpm,
-            r.cpm,
-            r.accuracy * 100.,
-            r.correct,
-            c.t("верно", "correct")
-        ),
-        "number",
     ));
     if let Some(d) = &r.details {
         let p = &d.parameters;
         let mut params = format!("{} {}", d.mistakes.len(), c.t("ошибок", "errors"));
-        if r.mode == 0 {
+        if matches!(r.mode, 0 | 15 | 16) {
             if p.seconds == 0 {
                 params.push_str(&format!("   ·   {} {}", c.t("Слова", "Words"), p.words));
             }
@@ -105,7 +91,7 @@ fn detail(parent: &gtk::Window, c: &Config, r: &Run) {
             let peak = d.speed.iter().copied().fold(1., f64::max);
             let graph: String = d
                 .speed
-                .chunks(d.speed.len().div_ceil(45))
+                .chunks(d.speed.len().div_ceil(22))
                 .map(|chunk| {
                     let mean = chunk.iter().sum::<f64>() / chunk.len() as f64;
                     ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']
@@ -158,34 +144,20 @@ fn detail(parent: &gtk::Window, c: &Config, r: &Run) {
             "dim",
         ));
     }
-    win.present();
 }
 
-pub fn show(parent: &gtk::Window, c: &Config) {
-    let (win, body) = modal(parent, c.t("Забеги", "Runs"));
-    let list = gtk::ListBox::new();
-    list.set_selection_mode(gtk::SelectionMode::None);
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&list)
-        .min_content_height(370)
-        .vexpand(true)
-        .build();
-    body.append(&scroll);
+pub fn show(body: &Panel, c: &Config) {
+    let list = Panel::new(Vertical, 12);
+    body.append(&list);
     let more = crate::ui::button(c.t("Ещё", "More"));
     body.append(&more);
     let before = std::rc::Rc::new(std::cell::Cell::new(i64::MAX));
-    let parent = win.downgrade();
+
     let cfg = std::rc::Rc::new(c.clone());
     more.connect_clicked(move |btn| {
         btn.set_sensitive(false);
         let id = before.get();
-        let (before, parent, c, list, btn) = (
-            before.clone(),
-            parent.clone(),
-            cfg.clone(),
-            list.clone(),
-            btn.clone(),
-        );
+        let (before, c, list, btn) = (before.clone(), cfg.clone(), list.clone(), btn.clone());
         glib::spawn_future_local(async move {
             let result = gtk::gio::spawn_blocking(move || {
                 db::open(&dir("DATA").join("notype.db"), false)
@@ -211,15 +183,42 @@ pub fn show(parent: &gtk::Window, c: &Config) {
             for r in rows {
                 before.set(r.id);
                 let mode = modes(&c).get(r.mode).copied().unwrap_or("—");
-                let button = crate::ui::button(&format!(
-                    "{}   ·   {mode}   ·   {:.1} WPM   ·   {:.1}%   ›",
-                    r.date,
-                    r.wpm,
-                    r.accuracy * 100.
-                ));
+                let card = Panel::new(Vertical, 10);
+                card.add_css_class("card");
+                let button = crate::ui::button(&format!("Run #{:03}   ·   {mode}    ›", r.id));
                 button.add_css_class("tool");
-                let (parent, c) = (parent.clone(), c.clone());
+                card.append(&button);
+                let pair = Panel::new(Horizontal, 10);
+                pair.set_homogeneous(true);
+                for (v, name) in [
+                    (format!("{:.1}", r.wpm), "WPM"),
+                    (format!("{:.1}%", r.accuracy * 100.), "Accuracy"),
+                ] {
+                    pair.append(&crate::statistics::metric(&v, name));
+                }
+                card.append(&pair);
+                let errors = r.errors.map_or("—".into(), |n| n.to_string());
+                card.append(&label(
+                    &format!(
+                        "{errors} errors   ·   {:.1} s   ·   {}",
+                        r.seconds,
+                        if r.ru { "RU" } else { "EN" }
+                    ),
+                    "dim",
+                ));
+                card.append(&label(&r.date, "dim"));
+                let details = Panel::new(Vertical, 8);
+                card.append(&details);
+                list.append(&card);
+                let parent = details.downgrade();
+                let c = c.clone();
                 button.connect_clicked(move |btn| {
+                    if let Some(w) = parent.upgrade()
+                        && w.first_child().is_some()
+                    {
+                        w.set_visible(!w.is_visible());
+                        return;
+                    }
                     let (parent, c, btn, id) = (parent.clone(), c.clone(), btn.clone(), r.id);
                     btn.set_sensitive(false);
                     glib::spawn_future_local(async move {
@@ -239,10 +238,8 @@ pub fn show(parent: &gtk::Window, c: &Config) {
                         }
                     });
                 });
-                list.append(&button);
             }
         });
     });
     more.emit_clicked();
-    win.present();
 }

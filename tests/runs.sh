@@ -12,7 +12,7 @@ mkdir -p "$tmp/config/$legacy" "$tmp/data/$legacy"
 old="$tmp/data/$legacy/$legacy.db"
 db="$tmp/data/notype/notype.db"
 cfg="$tmp/config/notype/config.toml"
-printf 'ru=false\nwords=1\ntheme=3\n[display]\nhalf=true\nvisible=1\nshape=3\n' > "$tmp/config/$legacy/config.toml"
+printf 'ru=false\nmode=15\nwords=1\nseconds=0\ntheme=3\n[display]\nhalf=true\nvisible=1\nshape=3\n' > "$tmp/config/$legacy/config.toml"
 sqlite3 "$old" < crates/notype-storage/src/schema.sql
 sqlite3 "$old" < crates/notype-storage/src/resume.sql
 sqlite3 "$old" "INSERT INTO profiles VALUES(0);
@@ -20,7 +20,7 @@ sqlite3 "$old" "INSERT INTO profiles VALUES(0);
  VALUES(0,0,100,2000000,60,300,1,1,10);"
 ./run.sh --export > "$tmp/old.csv"
 cmp "$cfg" "$tmp/config/$legacy/config.toml"
-[[ $(sqlite3 "$old" 'PRAGMA user_version') == 2 && $(sqlite3 "$db" 'PRAGMA user_version') == 3 ]]
+[[ $(sqlite3 "$old" 'PRAGMA user_version') == 2 && $(sqlite3 "$db" 'PRAGMA user_version') == 4 ]]
 find_window() { timeout 5 xdotool search --onlyvisible --sync --name "$1" | tail -1; }
 launch() {
     ./run.sh &
@@ -42,14 +42,20 @@ check_count() {
 }
 launch
 xdotool windowsize "$w" 920 720 key F2
-dialog=$(find_window '^Settings$')
-xdotool windowfocus "$dialog"
-sleep .25
-eval "$(xdotool getwindowgeometry --shell "$dialog")"
-xdotool mousemove --window "$dialog" 300 "$((HEIGHT-42))" click 1
-sleep .35
-[[ $(find_window '^NoType$') == "$w" ]]
+sleep .28
+[[ $(xdotool getwindowfocus) == "$w" ]]
+xdotool key Escape
+sleep .28
 xdotool getwindowgeometry "$w" | grep -q 920x720
+start_exam() {
+    xdotool type blocked
+    xdotool key space
+    sleep .3
+    xdotool type 'ignore'
+    sleep 2.85
+}
+start_exam
+[[ $(sqlite3 "$db" 'SELECT count(*) FROM keystroke_events') == 0 ]]
 xdotool windowfocus "$w" type --delay 25 'xxxxxxxxxxxxxxxxxxx'
 check_count 2
 xdotool type 'ignore these keys'
@@ -57,34 +63,43 @@ check_count 2
 xdotool key Return
 sleep .3
 check_count 2
+start_exam
 xdotool type --delay 25 'zzzzzzzzzzzzzzzzzzz'
 check_count 3
 [[ $(sqlite3 "$db" "SELECT count(*) FROM run_details WHERE target IS NOT NULL AND json_extract(parameters,'$.visible')=1") == 2 ]]
 stop_app
-sed -i 's/^seconds = 0/seconds = 1/' "$cfg"
-grep -q '^shape = 3' "$cfg"
+sed -i 's/^seconds *= *0/seconds = 1/;s/^seconds=0/seconds = 1/' "$cfg"
+grep -Eq '^shape *= *3' "$cfg"
 launch
 xdotool key F6
-dialog=$(find_window '^Runs$')
-xdotool windowfocus "$dialog"
 sleep .4
-xdotool mousemove --window "$dialog" 200 44 click 1
-detail=$(find_window '^[0-9]{4}-')
-xdotool windowfocus "$detail" key Escape
-sleep .15
-xdotool windowfocus "$dialog" key Escape
-sleep .15
-xdotool windowfocus "$w" type 'ten'
+xdotool mousemove --window "$w" 910 251 click 1
+sleep .4
+[[ $(xdotool getwindowfocus) == "$w" ]]
+xdotool key Escape
+sleep .3
+start_exam
+xdotool type 'ten'
+xdotool key F2
 sleep 1.15
 check_count 4
+xdotool key Escape
+sleep .25
 xdotool type 'ignore'
 sleep 1.2
 check_count 4
 xdotool key Return
 sleep 1.2
 check_count 4
+start_exam
 xdotool type 'test'
 sleep 1.2
+check_count 5
+xdotool key Return
+start_exam
+xdotool type 'cancel'
+xdotool key F5
+sleep .3
 check_count 5
 stop_app
 [[ $(sqlite3 "$db" 'SELECT count(*) FROM sessions WHERE us=1000000 AND done=1') == 2 ]]

@@ -28,8 +28,9 @@ read -r -t 5 ready <&"${BLOCKER[0]}"
 xdotool windowfocus --sync "$w" type --delay 35 'testing'
 sleep 3.8
 xdotool key alt+F4
-dialog=$(find_window '^Database busy$')
-xdotool windowfocus --sync "$dialog" key Return
+sleep .3
+[[ $(xdotool getwindowfocus) == "$w" ]]
+xdotool key Return
 sleep .2
 kill -0 "$pid"
 echo 'ROLLBACK;' >&"${BLOCKER[1]}"
@@ -54,25 +55,17 @@ wait "$pid"
 [[ $(sqlite3 "$db" 'SELECT count(*) FROM keystroke_events WHERE unicode IS NOT NULL AND released=0') == 9 ]]
 echo 'Single instance, concurrent reads, blocked autosave and automatic recovery passed'
 
-# Initial reservation uses the startup connection. F5 queues the next one
-# behind the previous session's final save.
+# A 0.4 benchmark preference now opens an exam. Do not touch the old bank.
 printf 'ru=false\nmode=11\n' > "$tmp/config/notype/config.toml"
 ./run.sh &
 pid=$!
 w=$(find_window '^NoType$')
-sleep .3
-counter() {
-    sqlite3 "$db" "SELECT value FROM settings WHERE profile=0 AND key='test'"
-}
-[[ $(counter) == 1 ]]
-xdotool windowfocus --sync "$w" type 'start'
+sleep .4
+xdotool windowfocus --sync "$w" type 'blocked'
 xdotool key F5
-for _ in {1..50}; do
-    if [[ $(counter) == 2 ]]; then break; fi
-    sleep .1
-done
-[[ $(counter) == 2 ]]
+sleep .4
 xdotool key alt+F4
-timeout 6 tail --pid="$pid" -f /dev/null
 wait "$pid"
-echo 'Startup and queued test passage reservations passed'
+[[ $(sqlite3 "$db" "SELECT count(*) FROM settings WHERE key='test'") == 0 ]]
+[[ $(sqlite3 "$db" "SELECT count(*) FROM sessions WHERE mode=11 OR mode=15") == 0 ]]
+echo 'Old benchmark preference maps to gated Exam'

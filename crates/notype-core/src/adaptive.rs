@@ -51,6 +51,20 @@ impl Selector {
 
     fn pick_focused(&mut self, model: &Model, now: i64, focus: Option<u32>) -> Option<&str> {
         let size = self.corpus.size().min(self.limit).max(1);
+        if self.mode == Mode::Exam || (self.mode == Mode::Weak && focus.is_none()) {
+            let mut i = self.random() % size;
+            for _ in 0..6 {
+                if !self.recent.iter().any(|&(j, _)| j == i) {
+                    break;
+                }
+                i = self.random() % size;
+            }
+            if self.recent.len() == 24 {
+                self.recent.pop_front();
+            }
+            self.recent.push_back((i, 0));
+            return Some(self.corpus.word(i)?.text);
+        }
         let start = self.random() % size;
         let mut top = [(f32::NEG_INFINITY, 0, 0); 4];
         let pool = &mut self.candidates;
@@ -111,7 +125,11 @@ impl Selector {
                 score += jitter / n / 120.
             }
             if hit {
-                score += if self.mode == Mode::Drill { 1. } else { 0.09 }
+                score += if matches!(self.mode, Mode::Drill | Mode::Weak) {
+                    1.
+                } else {
+                    0.09
+                }
             }
             if let Some(p) = distance {
                 score -= 2. - p as f32 / 20.
@@ -141,8 +159,28 @@ impl Selector {
         }
         // The model cannot change during a block. Only seed and recent words advance.
         let focus = self.focus(m);
+        let mut weak = Vec::new();
+        if self.mode == Mode::Weak {
+            for (&gram, &skill) in m.skills() {
+                if !(33..crate::learner::CONTEXT).contains(&gram) || skill.n < 4 {
+                    continue;
+                }
+                let score = skill.deficit() * skill.confidence();
+                let index = weak.partition_point(|&(_, v)| v > score);
+                if index < 6 {
+                    weak.insert(index, (gram, score));
+                    weak.truncate(6);
+                }
+            }
+        }
         let mut s = String::with_capacity(n.min(300) * 10);
+        let mut rotation = weak_rotation(&weak);
         for _ in 0..n {
+            let focus = if self.mode == Mode::Weak {
+                rotation.next().flatten()
+            } else {
+                focus
+            };
             if let Some(w) = self.pick_focused(m, now, focus) {
                 if !s.is_empty() {
                     s.push(' ')
@@ -152,4 +190,26 @@ impl Selector {
         }
         s
     }
+}
+
+// An ordinary word must not consume a target, even for exactly four targets.
+fn weak_rotation(weak: &[(u32, f32)]) -> impl Iterator<Item = Option<u32>> {
+    let mut targets = weak.iter().cycle();
+    (0usize..).map(move |i| {
+        if i % 4 == 3 {
+            None
+        } else {
+            targets.next().map(|&(gram, _)| gram)
+        }
+    })
+}
+
+#[test]
+fn ordinary_words_do_not_skip_weak_targets() {
+    let weak = [(1, 1.), (2, 0.9), (3, 0.8), (4, 0.7)];
+    assert_eq!(
+        weak_rotation(&weak).take(6).collect::<Vec<_>>(),
+        [Some(1), Some(2), Some(3), None, Some(4), Some(1)]
+    );
+    assert!(weak_rotation(&[]).take(6).all(|g| g.is_none()));
 }

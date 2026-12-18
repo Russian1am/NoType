@@ -1,7 +1,7 @@
 use crate::{
     area::TypingArea,
     config::Config,
-    ui::{button, label, modal},
+    ui::{button, label},
 };
 use gtk::{
     Box as Panel,
@@ -242,6 +242,24 @@ const ROLES: &[(&str, &str, &str, [&str; 9])] = &[
             "#ebeef3",
         ],
     ),
+    (
+        "heat_medium",
+        "Средняя",
+        "Heat · moderate",
+        [
+            "#e4c052", "#977300", "#f3d248", "#ffda53", "#ffec00", "#f5d465", "#996e00", "#836600",
+            "#8a6b00",
+        ],
+    ),
+    (
+        "heat_raised",
+        "Повышенная",
+        "Heat · elevated",
+        [
+            "#f89648", "#aa5400", "#ff9437", "#ff9540", "#ff9900", "#ff9948", "#af5500", "#ae4500",
+            "#ae4c00",
+        ],
+    ),
 ];
 fn parse(s: &str) -> Option<RGBA> {
     RGBA::parse(s).ok().filter(|v| v.alpha() == 1.)
@@ -291,7 +309,9 @@ pub fn apply(c: &Config, area: &TypingArea, provider: &gtk::CssProvider) {
     let css = stylesheet(&colors);
     area.configure(c.display, c.smooth);
     area.set_style(
-        &[colors[8], colors[9], colors[10], colors[11], colors[7]],
+        &[
+            colors[8], colors[9], colors[10], colors[11], colors[7], colors[0],
+        ],
         &c.font,
         c.smooth,
     );
@@ -315,13 +335,12 @@ fn snapshot_colors(c: &Config) -> crate::config::Colors {
         .collect()
 }
 pub fn editor(
-    parent: &gtk::Window,
+    v: &Panel,
     area: &TypingArea,
     provider: &gtk::CssProvider,
     c: &Config,
     save: impl Fn(Config) + 'static,
 ) {
-    let (win, v) = modal(parent, c.t("Цвета", "Colors"));
     let draft = Rc::new(RefCell::new(c.clone()));
     let grid = gtk::Grid::builder()
         .column_spacing(22)
@@ -345,10 +364,10 @@ pub fn editor(
     let delete = button(c.t("Удалить", "Delete"));
     delete.set_sensitive(c.active.is_some());
     let manage = Panel::new(Horizontal, 8);
+    v.append(&name);
     name.set_hexpand(true);
     for w in [
-        name.upcast_ref::<gtk::Widget>(),
-        new.upcast_ref(),
+        new.upcast_ref::<gtk::Widget>(),
         copy.upcast_ref(),
         delete.upcast_ref(),
     ] {
@@ -358,7 +377,7 @@ pub fn editor(
     presets.set_hexpand(true);
     tools.append(&presets);
     tools.append(&reset);
-    v.append(&tools);
+    v.prepend(&tools);
     v.append(&manage);
     let accept = button(c.t("Сохранить", "Save"));
     accept.add_css_class("primary");
@@ -370,9 +389,21 @@ pub fn editor(
         let caption = label(c.t(ru, en), "dim");
         caption.set_xalign(0.);
         caption.set_hexpand(true);
-        let chip = gtk::ColorButton::with_rgba(&color);
-        chip.set_use_alpha(false);
-        chip.set_title(c.t(ru, en));
+        let chip = gtk::MenuButton::new();
+        let swatch = gtk::DrawingArea::new();
+        swatch.set_size_request(28, 20);
+        row.append(&swatch);
+        let pop = gtk::Popover::new();
+        let sliders = Panel::new(gtk::Orientation::Vertical, 6);
+        let rgb = [color.red(), color.green(), color.blue()].map(|v| {
+            let scale = gtk::Scale::with_range(Horizontal, 0., 255., 1.);
+            scale.set_value((v * 255.).round().into());
+            scale.set_width_request(180);
+            sliders.append(&scale);
+            scale
+        });
+        pop.set_child(Some(&sliders));
+        chip.set_popover(Some(&pop));
         let input = gtk::Entry::new();
         input.set_width_chars(8);
         input.set_max_length(7);
@@ -380,11 +411,31 @@ pub fn editor(
         input.add_css_class("hex");
         input.set_tooltip_text(Some(c.t(ru, en)));
         let weak = input.downgrade();
-        chip.connect_color_set(move |w| {
-            if let Some(field) = weak.upgrade() {
-                field.set_text(&hex(w.rgba()))
+        swatch.set_draw_func(move |_, cr, _, _| {
+            if let Some(w) = weak.upgrade()
+                && let Some(c) = parse(&w.text())
+            {
+                cr.set_source_rgb(c.red().into(), c.green().into(), c.blue().into());
+                let _ = cr.paint();
             }
         });
+        let updating = Rc::new(Cell::new(false));
+        for (channel, name) in rgb.iter().zip(["Red", "Green", "Blue"]) {
+            channel.set_tooltip_text(Some(name));
+            let weak = input.downgrade();
+            let busy = updating.clone();
+            let scales = rgb.each_ref().map(|s| s.downgrade());
+            channel.connect_value_changed(move |_| {
+                if !busy.get()
+                    && let Some(input) = weak.upgrade()
+                {
+                    let [r, g, b] = scales
+                        .each_ref()
+                        .map(|w| w.upgrade().map_or(0, |v| v.value().round() as u8));
+                    input.set_text(&format!("#{r:02x}{g:02x}{b:02x}"));
+                }
+            });
+        }
         let (draft, area, provider, btn, bad, changing) = (
             draft.clone(),
             area.clone(),
@@ -396,7 +447,7 @@ pub fn editor(
         row.append(&caption);
         row.append(&chip);
         row.append(&input);
-        grid.attach(&row, (i % 2) as i32, (i / 2) as i32, 1, 1);
+        grid.attach(&row, 0, i as i32, 1, 1);
         input.connect_changed(move |w| {
             let text = w.text();
             let color = parse(&text).filter(|_| text.len() == 7 && text.starts_with('#'));
@@ -410,7 +461,12 @@ pub fn editor(
                 btn.set_sensitive(bad.get() == 0);
             }
             if let Some(value) = color {
-                chip.set_rgba(&value);
+                swatch.queue_draw();
+                updating.set(true);
+                for (s, v) in rgb.iter().zip([value.red(), value.green(), value.blue()]) {
+                    s.set_value((v * 255.).round().into());
+                }
+                updating.set(false);
                 if !changing.get() {
                     let mut cfg = draft.borrow_mut();
                     cfg.colors.insert(key.into(), hex(value));
@@ -420,20 +476,8 @@ pub fn editor(
         });
         fields.push(input);
     }
-    let scroll = gtk::ScrolledWindow::builder()
-        .child(&grid)
-        .hscrollbar_policy(gtk::PolicyType::Never)
-        .min_content_height(365)
-        .propagate_natural_height(true)
-        .max_content_height(505)
-        .build();
-    v.append(&scroll);
-    let actions = Panel::new(Horizontal, 10);
-    actions.set_halign(gtk::Align::End);
-    let cancel = button(c.t("Отмена", "Cancel"));
-    actions.append(&cancel);
-    actions.append(&accept);
-    v.append(&actions);
+    v.append(&accept);
+    v.append(&grid);
     let d = draft.clone();
     let a = area.clone();
     let css = provider.clone();
@@ -538,21 +582,9 @@ pub fn editor(
         d.borrow_mut().profiles.remove(i);
         names.remove((PRESETS.len() + i) as u32);
     });
-    let (original, area, provider) = (c.clone(), area.clone(), provider.clone());
-    win.connect_close_request(move |_| {
-        apply(&original, &area, &provider);
-        gtk::glib::Propagation::Proceed
-    });
-    let weak = win.downgrade();
-    cancel.connect_clicked(move |_| {
-        if let Some(w) = weak.upgrade() {
-            w.close()
-        }
-    });
-    let weak = win.downgrade();
     let error = label("", "invalid");
     error.set_wrap(true);
-    v.append(&error);
+    v.insert_child_after(&error, Some(&accept));
     accept.connect_clicked(move |_| {
         let mut cfg = draft.borrow().clone();
         let mut title = name.text().trim().to_owned();
@@ -587,11 +619,7 @@ pub fn editor(
             }
         }
         save(cfg);
-        if let Some(w) = weak.upgrade() {
-            w.destroy()
-        }
     });
-    win.present();
 }
 
 #[test]

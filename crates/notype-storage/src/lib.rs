@@ -1,3 +1,5 @@
+mod diagnostics;
+pub use diagnostics::{Report, Sample, report};
 mod runs;
 use notype_core::{
     Mode,
@@ -27,11 +29,14 @@ pub fn open(path: &Path, full: bool) -> Result<Connection> {
             db.execute_batch(include_str!("resume.sql"))?
         }
         1 => db.execute_batch(include_str!("resume.sql"))?,
-        2 | 3 => (),
+        2..=4 => (),
         _ => return Err(rusqlite::Error::InvalidQuery),
     }
     if version < 3 {
         db.execute_batch(include_str!("runs.sql"))?;
+    }
+    if version < 4 {
+        db.execute_batch(include_str!("diagnostics.sql"))?;
     }
     Ok(db)
 }
@@ -120,6 +125,7 @@ pub struct Batch {
     pub started: i64,
     pub m: Metrics,
     pub events: Vec<Event>,
+    pub keep_raw: bool,
     pub skills: Vec<(u32, Skill)>,
     pub finish: bool,
     pub done: bool,
@@ -139,13 +145,15 @@ impl Batch {
             started,
             m: s.m,
             events,
+            keep_raw: true,
             skills: s.model.changes(),
             finish,
-            done: s.complete(),
+            done: s.complete() && mode != Mode::Practice,
             next: None,
             committed: None,
-            details: (finish && s.complete()).then(|| Details::capture(s, mode != Mode::Free)),
-            progress: (!finish && mode != Mode::Free).then(|| s.checkpoint()),
+            details: (finish && s.complete() && mode != Mode::Practice)
+                .then(|| Details::capture(s, mode != Mode::Free)),
+            progress: (!finish && !matches!(mode, Mode::Free | Mode::Exam)).then(|| s.checkpoint()),
         }
     }
 }
@@ -197,7 +205,8 @@ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Resul
     {
         let mut stmt =
             tx.prepare_cached("INSERT INTO keystroke_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
-        for e in &b.events {
+        diagnostics::save(&tx, b)?;
+        for e in b.events.iter().filter(|_| b.keep_raw) {
             let k = e.key;
             stmt.execute(params![
                 id,
@@ -234,7 +243,7 @@ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Resul
     }
     if b.finish {
         let transfer = b.done && b.mode == Mode::Transfer;
-        let practice = b.done && !transfer && b.mode != Mode::Benchmark;
+        let practice = b.done && !transfer && !matches!(b.mode, Mode::Benchmark | Mode::Exam);
         tx.execute("INSERT INTO daily_statistics VALUES(?,date(?,'unixepoch','localtime'),1,?,?,?,?,?,?)
 ON CONFLICT(profile,day) DO UPDATE SET blocks=blocks+1,us=us+excluded.us,chars=chars+excluded.chars,practice=practice+excluded.practice,practice_n=practice_n+excluded.practice_n,transfer=transfer+excluded.transfer,transfer_n=transfer_n+excluded.transfer_n",
 params![p,b.started,m.elapsed,m.correct,m.net()*practice as u8 as f64,practice,m.net()*transfer as u8 as f64,transfer])?;
@@ -265,6 +274,7 @@ pub fn reset_statistics(db: &mut Connection) -> Result<()> {
         DELETE FROM sessions;
         DELETE FROM daily_statistics;
         DELETE FROM skill_states;
+        DELETE FROM transitions;
         DELETE FROM settings WHERE key='next1';",
     )?;
     tx.commit()
@@ -303,6 +313,7 @@ fn run_job<T>(
 }
 
 enum Job {
+    Barrier(mpsc::Sender<()>),
     Save(Box<Batch>),
     Reset(mpsc::Sender<Result<()>>),
     Reserve(u8, &'static str, mpsc::Sender<Result<usize>>),
@@ -349,6 +360,9 @@ impl Worker {
             let mut current = session;
             for job in rx {
                 match job {
+                    Job::Barrier(reply) => {
+                        let _ = reply.send(());
+                    }
                     Job::Save(b) => run_job(&mut db, &active, |db| write(db, &mut current, &b))?,
                     Job::Reserve(profile, name, reply) => {
                         let result = run_job(&mut db, &active, |db| reserve(db, profile, name));
@@ -371,6 +385,14 @@ impl Worker {
             handle,
             waiting: Some(waiting),
         }
+    }
+    /// Fence for a separate read connection. Enqueue without blocking GTK.
+    /// A full or stopped queue drops the sender, so the reader cannot report
+    /// an older snapshot as current.
+    pub fn barrier(&self) -> mpsc::Receiver<()> {
+        let (tx, rx) = mpsc::channel();
+        let _ = self.tx.try_send(Job::Barrier(tx));
+        rx
     }
     pub fn waiting_for_lock(&self) -> bool {
         self.waiting

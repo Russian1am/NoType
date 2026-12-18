@@ -336,7 +336,7 @@ fn v2_history_remains_readable_with_v3_and_new_full_text_parameters() {
     assert_eq!(
         db.pragma_query_value(None, "user_version", |row| row.get::<_, i32>(0))
             .unwrap(),
-        3
+        4
     );
     assert!(runs(&db, i64::MAX).unwrap()[0].details.is_none());
     db.execute(
@@ -366,4 +366,91 @@ fn v2_history_remains_readable_with_v3_and_new_full_text_parameters() {
     assert_eq!(old.full, None);
     drop(db);
     std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn separate_rank_from_diagnostics_without_raw_logging() {
+    let mut db = open(std::path::Path::new(":memory:"), false).unwrap();
+    let mut current = None;
+    let mut time = 0;
+    for (mode, finished) in [
+        (Mode::Practice, true),
+        (Mode::Weak, true),
+        (Mode::Exam, false),
+        (Mode::Exam, true),
+    ] {
+        let text = "test ".repeat(6);
+        let mut s = Session::new(&text, false, load(&db, 0).unwrap());
+        for (i, c) in text.chars().enumerate() {
+            if !finished && i == 3 {
+                break;
+            }
+            time += if c == 'e' { 250_000 } else { 100_000 };
+            s.input(
+                Key {
+                    ch: Some(if i == 1 { 'a' } else { c }),
+                    us: time,
+                    physical: i as u32,
+                    ..Default::default()
+                },
+                1,
+            );
+        }
+        let mut b = Batch::take(&mut s, mode, 1, true);
+        b.keep_raw = false;
+        write(&mut db, &mut current, &b).unwrap();
+        let result = report(&db, 0).unwrap();
+        assert_eq!(result.exams, u64::from(mode == Mode::Exam && finished));
+        if result.exams == 0 {
+            assert_eq!(result.performance, [None; 5]);
+        }
+    }
+    let result = report(&db, 0).unwrap();
+    assert_eq!(result.performance[3], Some(1.));
+    assert_eq!(result.keys[&101].errors, 4);
+    assert_eq!(result.times[&101].ms(), 250.);
+    assert!(result.worst[0].iter().any(|x| x.0 == 0x7465 && x.1.n == 19));
+    assert!(
+        result.worst[1]
+            .iter()
+            .any(|x| x.0 == 0x74657374 && x.1.ms() == 150.)
+    );
+    assert_eq!(report(&db, 1).unwrap().exams, 0);
+    let cards = summaries(&db, i64::MAX).unwrap();
+    assert_eq!(cards.len(), 2);
+    assert_eq!(cards[0].errors, Some(1));
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM keystroke_events", [], |r| r
+            .get::<_, u64>(0))
+            .unwrap(),
+        0
+    );
+    reset_statistics(&mut db).unwrap();
+    assert!(report(&db, 0).unwrap().times.is_empty());
+}
+
+#[test]
+fn statistics_read_includes_last_autosave() {
+    let tmp = std::env::temp_dir().join(format!("notype-report-{}.db", std::process::id()));
+    let writer = Worker::start(open(&tmp, false).unwrap(), 0);
+    let mut s = Session::new("a", false, Default::default());
+    s.input(
+        Key {
+            ch: Some('a'),
+            ..Default::default()
+        },
+        0,
+    );
+    writer
+        .drain(Box::new(Batch::take(&mut s, Mode::Practice, 0, false)))
+        .unwrap();
+    writer
+        .barrier()
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    let reader = open(&tmp, false).unwrap();
+    assert_eq!(report(&reader, 0).unwrap().keys[&97].n, 1);
+    drop(reader);
+    writer.close().unwrap();
+    std::fs::remove_file(tmp).unwrap();
 }

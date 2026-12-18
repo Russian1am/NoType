@@ -23,140 +23,24 @@ pub fn selector(c: &Config, m: &Model) -> Selector {
     sel.mode = MODES[c.mode];
     sel.weights = c.weights;
     sel.limit = c.vocabulary;
-    if sel.mode == Mode::Learn {
-        let keys = positions(c.ru);
-        let order = if c.ru {
-            "столенкирвампудьязыхбгчйшжюцщэфъё"
-        } else {
-            "estonaihrlducmfwypvbgkjqxz"
-        };
-        let count = order
-            .chars()
-            .take_while(|&x| {
-                m.skills()
-                    .get(&(code(x) as u32))
-                    .is_some_and(|s| s.n >= 10 && s.risk() < 0.03 && s.var.sqrt() < s.mean * 0.5)
-            })
-            .count();
-        sel.allowed = order
-            .chars()
-            .take(count + 8)
-            .fold(0, |mask, x| mask | 1 << keys[code(x) as usize]);
-    }
     sel
 }
-fn passage(ru: bool, test: bool, id: usize) -> Result<String> {
-    let (subject, action, place) = match (ru, test) {
-        (true, true) => (
-            [
-                "Рыбак",
-                "Мастер",
-                "Художник",
-                "Музыкант",
-                "Капитан",
-                "Студент",
-            ],
-            [
-                "нашёл письмо",
-                "оставил записку",
-                "забыл блокнот",
-                "прочитал рассказ",
-                "заметил птицу",
-                "увидел друга",
-            ],
-            [
-                "на причале.",
-                "у озера.",
-                "на вокзале.",
-                "рядом с домом.",
-                "в парке.",
-                "возле моста.",
-            ],
-        ),
-        (true, false) => (
-            ["Анна", "Ольга", "Нина", "Вера", "Лена", "Катя"],
-            [
-                "закрыла окно",
-                "зажгла свечу",
-                "поставила чайник",
-                "включила свет",
-                "открыла книгу",
-                "позвала гостей",
-            ],
-            [
-                "перед закатом.",
-                "рано утром.",
-                "в тишине.",
-                "после ужина.",
-                "перед рассветом.",
-                "в конце дня.",
-            ],
-        ),
-        (false, true) => (
-            [
-                "The sailor",
-                "A musician",
-                "The baker",
-                "A student",
-                "The painter",
-                "A writer",
-            ],
-            [
-                "found a letter",
-                "left a note",
-                "read the news",
-                "met a friend",
-                "saw a bird",
-                "lost a pencil",
-            ],
-            [
-                "at the station.",
-                "by the lake.",
-                "in the garden.",
-                "near the bridge.",
-                "on the pier.",
-                "in the park.",
-            ],
-        ),
-        (false, false) => (
-            ["Alice", "Ivy", "Nora", "Mary", "James", "Nick"],
-            [
-                "closed the window",
-                "lit a candle",
-                "made some tea",
-                "opened a book",
-                "called a friend",
-                "turned on the light",
-            ],
-            [
-                "before sunset.",
-                "early in the morning.",
-                "in silence.",
-                "after dinner.",
-                "before dawn.",
-                "at the end of the day.",
-            ],
-        ),
-    };
-    if id >= 216 {
-        return Err("216 / 216 · Нет новых текстов / No unused passages".into());
-    }
-    let n = id * 43 % 216;
-    Ok(format!(
-        "{} {} {}",
-        subject[n % 6],
-        action[n / 6 % 6],
-        place[n / 36]
-    ))
-}
 fn join_words<'a>(c: &Config, words: impl Iterator<Item = &'a str>, capacity: usize) -> String {
-    let punctuation = c.punctuation && MODES[c.mode] == Mode::Adaptive;
+    let punctuation = c.punctuation;
     let mut text = String::with_capacity(capacity);
     for (i, word) in words.enumerate() {
         if i > 0 {
             text.push(' ');
         }
-        text.push_str(word);
+        if c.capitals
+            && i % 7 == 0
+            && let Some(ch) = word.chars().next()
+        {
+            text.extend(ch.to_uppercase());
+            text.push_str(&word[ch.len_utf8()..]);
+        } else {
+            text.push_str(word);
+        }
         if punctuation {
             match i % 7 {
                 2 => text.push(','),
@@ -169,180 +53,58 @@ fn join_words<'a>(c: &Config, words: impl Iterator<Item = &'a str>, capacity: us
 }
 
 pub fn punctuate(c: &Config, words: String) -> String {
-    if c.punctuation && MODES[c.mode] == Mode::Adaptive {
+    if c.punctuation || c.capitals {
         join_words(c, words.split_whitespace(), words.len())
     } else {
         words
     }
 }
-pub const EXHAUSTED: &str = "216 / 216 · No unused passages, switched to words";
-pub fn create(
-    c: &mut Config,
-    m: Model,
-    sel: &mut Selector,
-    reserve: &str,
-    free: &str,
-    mut reserve_passage: impl FnMut(u8, &'static str) -> Result<usize>,
-) -> Result<Session> {
+pub fn create(c: &Config, m: Model, sel: &mut Selector) -> Result<Session> {
     let mode = MODES[c.mode];
-    let text = match mode {
-        Mode::Full => c.full.generate(c.ru, &mut sel.seed),
-        Mode::Free => join_words(c, free.split_whitespace(), free.len()),
-        Mode::Code | Mode::Numbers => {
-            let snippets = if mode == Mode::Code {
-                [
-                    "fn main() { let n = 42; println!(\"{}\", n); }",
-                    "def square(x): return x ** 2",
-                    "SELECT id, name FROM books WHERE year >= 2020;",
-                    "const sum = (a, b) => a + b;",
-                    "if let Some(x) = v.get(0) { return *x; }",
-                ]
-            } else {
-                [
-                    "12:45 + 37% = 0.42 (15/03) 890-61, 73!",
-                    "18.06.2025, 08:00 + 15 = 08:15",
-                    "34% + 57% = 91% (09:32)",
-                    "128 / 4 = 32, 256 / 8 = 32",
-                    "45-72-90, 8 (902) 123-45-67",
-                ]
-            };
-            sel.seed = sel.seed.wrapping_add(1);
-            snippets[sel.seed as usize % snippets.len()].to_owned()
-        }
-        Mode::Benchmark | Mode::Transfer => {
-            let id = reserve_passage(
-                c.profile(),
-                if mode == Mode::Benchmark {
-                    "test"
-                } else {
-                    "transfer"
-                },
-            )?;
-            if id >= 216 {
-                // Never reuse a test passage, even when automatically advancing.
-                c.mode = 0;
-                *sel = selector(c, &m);
-                return create(c, m, sel, "", free, reserve_passage);
-            }
-            passage(c.ru, mode == Mode::Benchmark, id)?
-        }
-        _ => {
-            let count: usize = if mode == Mode::Drill {
-                7
-            } else if c.timed() {
-                50
-            } else {
-                c.words
-            };
-            let saved = reserve.split_whitespace().take(count);
-            let rest = sel.block(&m, now(), count - saved.clone().count());
-            if reserve.is_empty() {
-                punctuate(c, rest)
-            } else {
-                join_words(
-                    c,
-                    saved.chain(rest.split_whitespace()),
-                    reserve.len() + rest.len() + 1,
-                )
-            }
-        }
+    let words = match mode {
+        Mode::Practice => 30,
+        Mode::Exam if c.timed() => 50,
+        Mode::Exam | Mode::Weak => c.words,
+        _ => return Err("Legacy exercises can only be resumed".into()),
     };
-    if text.is_empty() {
-        return Err("Нет доступного текста / No available text".into());
+    let mut text = punctuate(c, sel.block(&m, now(), words));
+    if mode == Mode::Practice {
+        text.push(' ');
+        text.push_str(&punctuate(c, sel.block(&m, now(), words)));
     }
-    let mut s = Session::new(&text, c.ru, m);
-    s.train = !matches!(mode, Mode::Benchmark | Mode::Free);
-    Ok(s)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn unseen_banks() {
-        for ru in [false, true] {
-            let mut texts = std::collections::HashSet::new();
-            for test in [false, true] {
-                for id in 0..216 {
-                    assert!(texts.insert(passage(ru, test, id).unwrap()))
-                }
-            }
-            assert!(passage(ru, true, 216).is_err())
-        }
+    if text.trim().is_empty() {
+        return Err("No available text".into());
     }
-    #[test]
-    fn generate_each_mode() {
-        let _guard = crate::config::isolate().unwrap();
-        for ru in [false, true] {
-            for (mode, variant) in MODES.iter().enumerate() {
-                let mut c = Config {
-                    ru: ru && mode != 7,
-                    mode,
-                    ..Default::default()
-                };
-                std::fs::create_dir_all(dir("DATA")).unwrap();
-                let m = Model::default();
-                let mut sel = selector(&c, &m);
-                let s = create(&mut c, m, &mut sel, "", "Hello, мир!", |_, name| {
-                    assert_eq!(
-                        name,
-                        if variant == &Mode::Benchmark {
-                            "test"
-                        } else {
-                            "transfer"
-                        }
-                    );
-                    Ok(0)
-                })
-                .unwrap();
-                assert!(!s.target.is_empty());
-                assert_eq!(s.train, !matches!(variant, Mode::Free | Mode::Benchmark));
-                if mode == 9 {
-                    assert!(
-                        s.target
-                            .iter()
-                            .all(|&x| x == ' '
-                                || if ru { "столенки" } else { "estonaih" }.contains(x))
-                    )
-                }
-            }
-        }
-    }
+    Ok(Session::new(&text, c.ru, m))
 }
 
 #[test]
-fn reserve_limit_punctuation_and_unicode_spaces() {
-    let mut c = Config {
-        punctuation: true,
-        words: 7,
-        ..Config::default()
-    };
-    let m = Model::default();
-    let mut sel = selector(&c, &m);
-    let seed = sel.seed;
-    let s = create(
-        &mut c,
-        m,
-        &mut sel,
-        " ёж  и кит сон раз два три лишнее ",
-        "",
-        |_, _| unreachable!(),
-    )
-    .unwrap();
-    assert_eq!(
-        s.target.iter().collect::<String>(),
-        "ёж и кит, сон раз два три."
-    );
-    assert_eq!(seed, sel.seed);
-    c.mode = Mode::Free as usize;
-    let s = create(
-        &mut c,
-        s.model,
-        &mut sel,
-        "",
-        " A\u{2003}е\u{301}  🦀 ",
-        |_, _| unreachable!(),
-    )
-    .unwrap();
-    assert_eq!(s.target.iter().collect::<String>(), "A е\u{301} 🦀");
+fn exercises_use_the_configured_language_and_length() {
+    let _guard = crate::config::isolate().unwrap();
+    std::fs::create_dir_all(dir("DATA")).unwrap();
+    for ru in [true, false] {
+        for (mode, seconds, count) in [
+            (Mode::Practice, 10, 60),
+            (Mode::Weak, 10, 7),
+            (Mode::Exam, 0, 7),
+            (Mode::Exam, 10, 50),
+        ] {
+            let c = Config {
+                ru,
+                mode: mode as usize,
+                words: 7,
+                seconds,
+                punctuation: true,
+                capitals: true,
+                ..Config::default()
+            };
+            let m = Model::default();
+            let mut sel = selector(&c, &m);
+            let s = create(&c, m, &mut sel).unwrap();
+            let t = s.target.iter().collect::<String>();
+            assert_eq!(t.split_whitespace().count(), count);
+            assert!(t.contains(',') && s.target[0].is_uppercase());
+            assert_eq!(code(s.target[0]) >= 128, ru);
+        }
+    }
 }

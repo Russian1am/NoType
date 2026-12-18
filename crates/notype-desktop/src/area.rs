@@ -15,6 +15,8 @@ use std::{
 };
 struct Geometry {
     width: i32,
+    height: i32,
+    prefix: usize,
     range: std::ops::Range<usize>,
     scroll: Scroll,
     layout: pango::Layout,
@@ -36,13 +38,37 @@ impl Geometry {
         } else {
             0..session.target.len()
         };
-        let chars = &session.target[range.clone()];
+        let past = obj.imp().past.borrow();
+        let prefix = if matches!(scroll, Scroll::Code | Scroll::Line) {
+            past.len()
+        } else {
+            0
+        };
+        let mut text_chars = Vec::with_capacity(range.len() + prefix);
+        text_chars.extend(past[..prefix].iter().map(|(ch, _)| *ch));
+        text_chars.extend_from_slice(&session.target[range.clone()]);
+        let chars = &text_chars[..];
         let text: String = if scroll == Scroll::Code {
             let mut lines = chars.to_vec();
-            for segment in segments(chars) {
-                if segment.end < chars.len() {
-                    lines[segment.end - 1] = '\n';
+            let mut start = 0;
+            // Make block boundaries independent of wrapping in the previous block.
+            while start < chars.len() {
+                let end = if obj.imp().continuous.get() {
+                    chars[start..]
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, c)| **c == ' ')
+                        .nth(29)
+                        .map_or(chars.len(), |(i, _)| start + i + 1)
+                } else {
+                    chars.len()
+                };
+                for segment in segments(&chars[start..end]) {
+                    if start + segment.end < chars.len() {
+                        lines[start + segment.end - 1] = '\n';
+                    }
                 }
+                start = end;
             }
             lines.into_iter().collect()
         } else {
@@ -54,7 +80,14 @@ impl Geometry {
         if scroll != Scroll::Line {
             layout.set_width(width * pango::SCALE);
         }
-        layout.set_spacing(if scroll == Scroll::Code { 12 } else { 22 } * pango::SCALE);
+        let height = obj.height();
+        let spacing = if scroll == Scroll::Code {
+            let row = layout.index_to_pos(0).height() / pango::SCALE;
+            ((height - 7 * row) / 6).clamp(0, 12)
+        } else {
+            22
+        };
+        layout.set_spacing(spacing * pango::SCALE);
         let px = |v: i32| v as f32 / pango::SCALE as f32;
         let offsets: Vec<_> = text
             .char_indices()
@@ -115,6 +148,8 @@ impl Geometry {
         }
         Self {
             width,
+            height,
+            prefix,
             range,
             scroll,
             layout,
@@ -305,6 +340,10 @@ mod imp {
         pub(super) pan: RefCell<Motion>,
         pub(super) caret: RefCell<Motion>,
         pub tick: Cell<bool>,
+        pub continuous: Cell<bool>,
+        pub past: RefCell<Vec<(char, bool)>>,
+        pub blocked: Cell<bool>,
+        pub(super) blur: RefCell<Motion>,
     }
     #[glib::object_subclass]
     impl ObjectSubclass for Area {
@@ -341,6 +380,7 @@ mod imp {
             let mut cache = self.cache.borrow_mut();
             let fresh = cache.as_ref().is_none_or(|g| {
                 g.width != width
+                    || (scroll == Scroll::Code && g.height != obj.height())
                     || g.scroll != scroll
                     || !g
                         .range
@@ -360,7 +400,7 @@ mod imp {
             if g.boxes.is_empty() {
                 return;
             }
-            let pos = s.m.pos - g.range.start;
+            let pos = s.m.pos - g.range.start + g.prefix;
             let palette = self.colors.borrow();
             let cur = g.boxes[pos.min(g.boxes.len() - 1)];
             let h = obj.height() as f32;
@@ -373,18 +413,25 @@ mod imp {
                         .map(|p| win.height() as f32 / 2. - p.y())
                 })
                 .unwrap_or(h / 2.);
-            let step = cur.height() + if scroll == Scroll::Code { 12. } else { 22. };
-            let max_rows = if scroll == Scroll::Code { 5 } else { 3 };
+            let step = cur.height() + g.layout.spacing() as f32 / pango::SCALE as f32;
+            let max_rows = if scroll == Scroll::Code { 7 } else { 3 };
             let symmetric = 2. * center.min(h - center);
-            let budget = if symmetric >= cur.height() + step {
+            let budget = if scroll != Scroll::Code && symmetric >= cur.height() + step {
                 symmetric
             } else {
                 h
             };
             let rows = (((budget - cur.height()) / step).floor() as i32 + 1).clamp(1, max_rows);
-            let viewport = total.min(h).min(cur.height() + step * (rows - 1) as f32);
+            let edge = if scroll == Scroll::Code && rows >= 3 {
+                step
+            } else {
+                0.
+            };
+            let viewport = (total + 2. * edge)
+                .min(h)
+                .min(cur.height() + step * (rows - 1) as f32);
             let top = (center - viewport / 2.).clamp(0., (h - viewport).max(0.));
-            let left = ((obj.width() - block) / 2) as f32;
+            let left = (obj.width() - block) as f32 / 2.;
             let mut x = left + gutter as f32;
             let animate = !fresh && obj.settings().is_gtk_enable_animations();
             let mut y = top;
@@ -392,11 +439,11 @@ mod imp {
             let mut caret = cur.x();
             if line {
                 let shift = self.pan.borrow_mut().update(cur.x(), 0.14, animate);
-                x += width as f32 * 0.30 - shift;
+                x = obj.width() as f32 / 2. - cur.width() / 2. - shift;
                 caret = shift;
             } else {
                 let target = (cur.y() - step * ((rows - 1) / 2) as f32)
-                    .clamp(0., (total - viewport).max(0.));
+                    .clamp(-edge, (total - viewport + edge).max(-edge));
                 y -= self.pan.borrow_mut().update(
                     target,
                     0.16,
@@ -406,7 +453,16 @@ mod imp {
                     x += ((width - g.layout.pixel_size().0).max(0) / 2) as f32;
                 }
             }
-            snap.push_clip(&Rect::new(left - 5., top, block as f32 + 10., viewport));
+            let blur = self.blur.borrow_mut().update(
+                if self.blocked.get() { 16. } else { 0. },
+                0.14,
+                animate,
+            );
+            if blur > 0. {
+                snap.push_blur(blur.into());
+            }
+            let bounds = Rect::new(left - 5., top, block as f32 + 10., viewport);
+            snap.push_clip(&bounds);
             if scroll == Scroll::Code {
                 let mut tint = palette[3];
                 tint.set_alpha(0.11);
@@ -461,11 +517,20 @@ mod imp {
             };
             let typed = &s.typed[g.range.start..];
             let target = &s.target[g.range.clone()];
+            let past = self.past.borrow();
+            let prefix = g.prefix;
+            let matched = |i: usize| {
+                if i < prefix {
+                    past[i].1
+                } else {
+                    typed[i - prefix] == target[i - prefix]
+                }
+            };
             while i < pos {
                 let b = g.boxes[i];
-                let ok = typed[i] == target[i];
+                let ok = matched(i);
                 let mut j = i + 1;
-                while j < pos && g.boxes[j].y() == b.y() && (typed[j] == target[j]) == ok {
+                while j < pos && g.boxes[j].y() == b.y() && matched(j) == ok {
                     j += 1
                 }
                 let end = g.boxes[j - 1];
@@ -516,7 +581,32 @@ mod imp {
                 }
             }
             snap.restore();
+            // Fade to the actual theme background over just the outer cells.
+            if edge > 0. || line {
+                let color = palette[5];
+                let mut clear = color;
+                clear.set_alpha(0.);
+                let stops = [
+                    gtk::gsk::ColorStop::new(0., color),
+                    gtk::gsk::ColorStop::new(1., clear),
+                ];
+                for side in [0., 1.] {
+                    let dir = 1. - 2. * side;
+                    let (x0, y0) = (bounds.x() + side * bounds.width(), top + side * viewport);
+                    let (start, end) = if line {
+                        let at = g.boxes.partition_point(|b| x + b.x() + b.width() < x0);
+                        let cell = g.boxes[at.min(g.boxes.len() - 1)].width();
+                        (Point::new(x0, 0.), Point::new(x0 + dir * cell, 0.))
+                    } else {
+                        (Point::new(0., y0), Point::new(0., y0 + dir * cur.height()))
+                    };
+                    snap.append_linear_gradient(&bounds, &start, &end, &stops);
+                }
+            }
             snap.pop();
+            if blur > 0. {
+                snap.pop();
+            }
             if self.first.get().is_none() {
                 self.first.set(Some(Instant::now()))
             }
@@ -569,11 +659,59 @@ impl TypingArea {
         imp.animated.set(animated);
         self.queue_draw();
     }
-    pub fn extend(&self, additional: &str) {
+    pub fn set_blur(&self, blocked: bool) {
+        let imp = self.imp();
+        if imp.blocked.replace(blocked) == blocked {
+            return;
+        }
+        if blocked {
+            self.update_property(&[gtk::accessible::Property::Label("Typing unavailable")]);
+        } else if let Some(s) = imp.session.borrow().as_ref() {
+            self.update_property(&[gtk::accessible::Property::Label(
+                &s.target.iter().collect::<String>(),
+            )]);
+        }
+        self.queue_draw();
+        imp.blur.borrow_mut().update(
+            if blocked { 16. } else { 0. },
+            0.14,
+            self.settings().is_gtk_enable_animations(),
+        );
+        self.add_tick_callback(|area, _| {
+            area.queue_draw();
+            if area.imp().blur.borrow().since.is_some() {
+                glib::ControlFlow::Continue
+            } else {
+                glib::ControlFlow::Break
+            }
+        });
+    }
+    pub fn append_block(&self, additional: &str, slide: bool) {
         let mut state = self.imp().session.borrow_mut();
         let s = state.as_mut().unwrap();
-        s.target.push(' ');
-        s.target.extend(additional.chars());
+        if slide {
+            let end = s
+                .target
+                .iter()
+                .enumerate()
+                .filter(|(_, ch)| **ch == ' ')
+                .nth(29)
+                .unwrap()
+                .0
+                + 1;
+            let mut past = self.imp().past.borrow_mut();
+            past.clear();
+            past.extend(
+                s.target[..end]
+                    .iter()
+                    .zip(&s.typed)
+                    .map(|(&a, &b)| (a, a == b)),
+            );
+            s.slide(additional);
+        } else {
+            s.target.push(' ');
+            s.target.extend(additional.chars());
+        }
         self.imp().sentences.take();
         self.imp().cache.replace(None);
         self.update_property(&[gtk::accessible::Property::Label(
@@ -582,7 +720,12 @@ impl TypingArea {
         self.queue_draw();
     }
     pub fn set(&self, s: Session) {
-        let text: String = s.target.iter().collect();
+        self.imp().past.borrow_mut().clear();
+        let text: String = if self.imp().blocked.get() {
+            "Typing unavailable".into()
+        } else {
+            s.target.iter().collect()
+        };
         self.update_property(&[gtk::accessible::Property::Label(&text)]);
         self.imp().session.replace(Some(s));
         self.imp().sentences.take();

@@ -18,9 +18,15 @@ pub struct Event {
     pub interruption: bool,
     pub hold: u64,
     pub iki: u64,
+    pub sample: Trail,
 }
 #[derive(Default, Clone, Copy, Debug, serde::Serialize, serde::Deserialize, PartialEq)]
 pub struct Metrics {
+    /// Number of characters retired from the active practice buffer.
+    #[serde(default)]
+    pub retired: usize,
+    #[serde(default)]
+    pub retired_correct: u32,
     pub elapsed: u64,
     pub printable: u32,
     pub correct: u32,
@@ -61,7 +67,7 @@ impl Metrics {
         ratio(self.first, self.attempts)
     }
     pub fn accuracy(&self) -> f64 {
-        ratio(self.correct, self.pos as u32)
+        ratio(self.correct, (self.retired + self.pos) as u32)
     }
     pub fn corrections(&self) -> f64 {
         ratio(self.fixes, self.attempts)
@@ -137,16 +143,47 @@ impl Progress {
         (1..=32768).contains(&n)
             && !self.target.contains('\0')
             && self.matched.len() == m.pos
-            && m.pos <= m.attempts as usize
-            && m.attempts as usize <= n
+            && m.retired <= u32::MAX as usize
+            && m.retired_correct as usize <= m.retired
+            && m.retired + m.pos <= m.attempts as usize
+            && m.attempts as usize <= n + m.retired
             && m.first <= m.attempts
-            && m.correct as usize == self.matched.iter().filter(|x| **x).count()
+            && m.correct as usize
+                == m.retired_correct as usize + self.matched.iter().filter(|x| **x).count()
             && self.reserve.len() < 65536
             && self.last_us < u64::MAX / 2
             && m.elapsed < u64::MAX / 2
     }
 }
+/// Last four consecutive first attempts within one word. Intervals are
+/// newest first. The worker aggregates the suffixes, even with raw logging off.
+#[derive(Default, Clone, Copy, Debug)]
+pub struct Trail {
+    pub gram: u32,
+    pub errors: u8,
+    pub intervals: [u32; 3],
+}
+impl Trail {
+    fn append(&mut self, expected: char, ok: bool, us: u64) {
+        let valid = (20_000..=1_500_000).contains(&us);
+        if !valid
+            || !expected.is_alphabetic()
+            || !matches!(self.gram as u8, b'a'..=b'z' | 128..=160)
+        {
+            *self = Self::default();
+        }
+        self.gram = self.gram << 8 | u32::from(code(expected));
+        self.errors = self.errors << 1 | u8::from(!ok);
+        self.intervals.rotate_right(1);
+        self.intervals[0] = if valid { us as u32 } else { 0 };
+        if !expected.is_alphabetic() {
+            self.gram &= 255;
+        }
+    }
+}
 pub struct Session {
+    trail: Trail,
+    boundary: Option<usize>,
     pub target: Vec<char>,
     pub typed: Vec<char>,
     pub m: Metrics,
@@ -171,6 +208,8 @@ impl Session {
         model.reserve_skills(256);
         Self {
             typed: Vec::with_capacity(target.len()),
+            trail: Trail::default(),
+            boundary: None,
             target,
             m: Metrics::default(),
             speed: Vec::new(),
@@ -222,6 +261,41 @@ impl Session {
     pub fn elapsed_at(&self, us: u64) -> u64 {
         self.carry + self.start.map_or(0, |t| us.saturating_sub(t))
     }
+    pub fn start_clock(&mut self, us: u64) {
+        self.start.get_or_insert(us);
+    }
+    pub fn pause(&mut self, us: u64) {
+        self.carry = self.elapsed_at(us);
+        self.m.elapsed = self.carry;
+        self.start = None;
+        self.blur();
+    }
+    pub fn needs_block(&mut self) -> bool {
+        let boundary = *self.boundary.get_or_insert_with(|| {
+            self.target
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| **c == ' ')
+                .nth(29)
+                .map_or(usize::MAX, |(i, _)| i + 1)
+        });
+        self.m.pos >= boundary
+    }
+    pub fn slide(&mut self, block: &str) {
+        assert!(self.needs_block());
+        let end = self.boundary.take().unwrap();
+        self.m.retired += end;
+        self.m.retired_correct += self.typed[..end]
+            .iter()
+            .zip(&self.target)
+            .filter(|(a, b)| a == b)
+            .count() as u32;
+        self.m.pos -= end;
+        self.target.drain(..end);
+        self.typed.drain(..end);
+        self.target.push(' ');
+        self.target.extend(block.chars());
+    }
     pub fn blur(&mut self) {
         self.held.fill(None);
         self.active = 0;
@@ -235,7 +309,7 @@ impl Session {
         let i = self.typed.len();
         let mut e = Event {
             key,
-            at: i,
+            at: self.m.retired + i,
             expected: self.target.get(i).copied(),
             ..Default::default()
         };
@@ -298,9 +372,11 @@ impl Session {
             .map_or(0, |t| key.us.saturating_sub(t));
         e.interruption = e.iki > 2_500_000;
         let ok = e.expected == Some(c);
-        let first = i == m.attempts as usize;
+        let first = m.retired + i == m.attempts as usize;
         let mut ms = 0.;
         if first {
+            self.trail.append(self.target[i], ok, e.iki);
+            e.sample = self.trail;
             m.attempts += 1;
             m.first += ok as u32;
             self.rhythm.error = 0.92 * self.rhythm.error + 0.08 * (!ok as u32 as f32);
@@ -324,6 +400,9 @@ impl Session {
                 self.model.learn(&self.target, i, ok, ms, now, self.ru)
             }
         }
+        if !first {
+            self.trail = Trail::default();
+        }
         self.clean = ok && first;
         m.overlaps += e.overlap as u32;
         m.printable += 1;
@@ -338,5 +417,63 @@ impl Session {
         self.typed.push(c);
         self.events.push(e);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn press(s: &mut Session, ch: char, us: u64) {
+        let k = Key {
+            ch: Some(ch),
+            us,
+            ..Default::default()
+        };
+        assert!(s.input(k, 0));
+        s.input(Key { up: true, ..k }, 0);
+    }
+    #[test]
+    fn practice_retires_thirty_words_and_resumes_without_losing_totals() {
+        let block = "ёж ".repeat(30);
+        let mut s = Session::new(block.repeat(2).trim(), true, Model::default());
+        let mut time = 0;
+        for round in 1..=50 {
+            for (i, ch) in block.chars().enumerate() {
+                assert!(!s.needs_block());
+                press(&mut s, if i == 0 { 'я' } else { ch }, time);
+                time += 100_000;
+            }
+            assert!(s.needs_block());
+            let before = s.m;
+            s.slide(block.trim());
+            assert_eq!(s.m.net(), before.net());
+            assert_eq!(s.m.accuracy(), before.accuracy());
+            assert_eq!(s.m.retired, 90 * round);
+            assert_eq!(s.m.correct, 89 * round as u32);
+            assert_eq!(s.m.pos, 0);
+            assert_eq!(s.target.len(), 179);
+            assert!(s.typed.is_empty());
+            let checkpoint = s.checkpoint();
+            assert!(checkpoint.valid());
+            s = Session::restore(checkpoint, true, s.model, true);
+        }
+        press(&mut s, 'ё', time);
+        press(&mut s, '\x08', time + 10);
+        assert_eq!(s.m.correct, 4450);
+        assert_eq!(s.m.attempts, 4501);
+    }
+    #[test]
+    fn pause_breaks_diagnostic_intervals_and_freezes_elapsed() {
+        let mut s = Session::new("book", false, Default::default());
+        press(&mut s, 'b', 10);
+        press(&mut s, 'o', 100_010);
+        s.pause(110_010);
+        press(&mut s, 'o', 1_200_010);
+        assert_eq!(s.m.elapsed, 110_000);
+        assert_eq!(s.events[4].sample.gram, u32::from(b'o'));
+        assert_eq!(s.events[4].iki, 0);
+        press(&mut s, 'k', 1_300_010);
+        assert_eq!(s.m.elapsed, 210_000);
+        assert_eq!(s.events[6].sample.gram, 0x6f6b);
     }
 }

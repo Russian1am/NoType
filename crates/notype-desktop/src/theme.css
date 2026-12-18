@@ -57,3 +57,36 @@ button.danger:disabled {opacity:0.4;}
 .parts button.selected:disabled {opacity:0.72;}
 .tip {font-size:12px;color:@muted@;opacity:0.78;}
 .compact .key {min-width:28px;min-height:26px;font-size:14px;}
+.drawer {background:@panel@;border:1px solid @border@;border-radius:16px;padding:18px;box-shadow:0 8px 20px alpha(@background@,0.42);}
+.headline {font-size:21px;font-weight:800;color:@foreground@;}
+.section {color:@accent@;font-weight:700;font-size:16px;}
+.card, .metric, .rank {background:@inset@;border:1px solid @border@;border-radius:12px;padding:12px;}
+.metric {background:@button@;}
+.rank {background:@selection@;border-color:alpha(@accent@,0.45);padding:16px;}
+.badge {color:@accent@;background:@selection@;border-radius:6px;padding:2px 5px;font:bold 10px Sans;}
+.future {font-size:14px;}
+button:disabled, spinbutton:disabled {opacity:0.63;}
+button:active, menubutton.selected button {color:@accent@;background:@selection@;}
+button:focus-visible, entry:focus-within, spinbutton:focus-within, dropdown:focus-within button {outline:none;border-color:@accent@;}
+.space {background:@key@;color:@accent@;padding:0 42px 5px;border:2px solid @border@;border-bottom-width:5px;border-radius:12px;font:bold 34px monospace;}
+.countdown {font-size:64px;color:@accent@;}
+.key.neutral {color:@muted@;}
+.key.low {color:@heat_low@;background:alpha(@heat_low@,0.14);border-color:@heat_low@;}
+.key.medium {color:@heat_medium@;background:alpha(@heat_medium@,0.14);border-color:@heat_medium@;}
+.key.raised {color:@heat_raised@;background:alpha(@heat_raised@,0.14);border-color:@heat_raised@;}
+.key.high {color:@heat_high@;background:alpha(@heat_high@,0.14);border-color:@heat_high@;}
+tooltip, popover contents {background:@panel@;color:@foreground@;border:1px solid @border@;border-radius:10px;padding:8px;box-shadow:none;}
+tooltip label {color:@foreground@;text-shadow:none;}
+dropdown row {padding:7px;border-radius:7px;color:@foreground@;}
+dropdown row:hover {background:@selection@;color:@accent@;}
+spinbutton {border:1px solid @border@;border-radius:8px;background:@button@;padding:2px 6px;}
+spinbutton button {border:1px solid transparent;border-radius:6px;background:@inset@;padding:2px 6px;}
+spinbutton button:hover {background:@selection@;color:@accent@;}
+checkbutton check, switch, scale trough {border:1px solid @border@;background:@button@;border-radius:6px;box-shadow:none;}
+checkbutton check {min-width:17px;min-height:17px;margin-right:6px;}
+checkbutton check:checked, switch:checked, scale highlight {background:@accent@;color:@on_accent@;border-color:@accent@;}
+checkbutton:hover check, checkbutton:focus-visible check {border-color:@accent@;}
+scale slider, switch slider {background:@foreground@;border:1px solid @border@;border-radius:20px;box-shadow:none;}
+scrollbar, scrollbar trough {background:transparent;border:none;}
+scrollbar slider {background:alpha(@muted@,0.45);border-radius:8px;border:none;min-width:5px;min-height:5px;}
+scrollbar slider:hover {background:@accent@;}

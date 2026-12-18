@@ -70,11 +70,14 @@ pub enum Mode {
     Benchmark,
     Free,
     Full,
+    Practice,
+    Exam,
+    Weak,
 }
-pub const MODES: [Mode; 14] = {
+pub const MODES: [Mode; 17] = {
     use Mode::*;
     [
         Adaptive, Drill, Accuracy, Speed, Smooth, Review, Transfer, Code, Numbers, Learn, Retrain,
-        Benchmark, Free, Full,
+        Benchmark, Free, Full, Practice, Exam, Weak,
     ]
 };

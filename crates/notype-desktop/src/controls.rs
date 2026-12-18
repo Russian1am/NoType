@@ -40,164 +40,58 @@ impl Practice {
     }
     pub(super) fn disk_config(&self) -> Config {
         let mut c = self.config.borrow().clone();
-        if MODES[c.mode] == Mode::Free && !c.remember_free {
-            c.mode = 0;
-        }
         c.unfinished = (self.rules.get() != c.rules()).then_some(self.rules.get());
         c
     }
-    pub(super) fn update(self: &Rc<Self>, c: Config, free: Option<String>) {
-        let new_text = free.is_some_and(|text| {
-            let changed = c.mode == 12 && *self.free.borrow() != text;
-            self.free.replace(text);
-            changed
-        });
-        let different = c.rules() != self.rules.get() || new_text;
-        let empty = self
-            .area
-            .imp()
-            .session
-            .borrow()
-            .as_ref()
-            .unwrap()
-            .m
-            .attempts
-            == 0;
+    pub fn update(self: &Rc<Self>, c: Config) {
+        let changed = c.rules() != self.config.borrow().rules();
         palette::apply(&c, &self.area, &self.provider);
         self.config.replace(c);
         self.persist();
-        self.rebuild();
-        if different && empty {
+        if changed {
+            self.summary.set_visible(false);
             self.next();
         } else {
+            self.rebuild();
             self.refresh();
         }
         self.area.grab_focus();
+        self.sync_gate();
     }
-    pub(super) fn rebuild(self: &Rc<Self>) {
-        let Some(win) = self.win.upgrade() else {
-            return;
-        };
-        let c = Rc::new(self.config.borrow().clone());
-        let weak = Rc::downgrade(self);
-        let change: toolbar::Change = Rc::new(move |cfg| {
-            if let Some(p) = weak.upgrade() {
-                p.update(cfg, None);
-            }
-        });
-        let stat = toolbar::icon(
-            "view-statistics-symbolic",
-            c.t("Статистика · F3", "Statistics · F3"),
-        );
-        let pref = toolbar::icon(
-            "preferences-system-symbolic",
-            c.t("Настройки · F2", "Settings · F2"),
-        );
-        let colors = toolbar::icon("weather-clear-symbolic", c.t("Цвета · F4", "Colors · F4"));
-        let runs = button(c.t("Забеги", "Runs"));
+    pub fn rebuild(self: &Rc<Self>) {
+        let c = self.config.borrow().clone();
+        let stat = toolbar::icon("view-statistics-symbolic", "Statistics · F3");
+        let pref = toolbar::icon("emblem-system-symbolic", "Settings · F2");
+        let runs = button("Runs");
         runs.add_css_class("tool");
-        runs.set_tooltip_text(Some(c.t("История · F6", "History · F6")));
-        let skip = toolbar::icon("view-refresh-symbolic", c.t("Дальше · F5", "Next · F5"));
-        let choose = button("");
-        let (header, zen) = toolbar::header(&c, &runs, &stat, &pref, &colors, &change);
-        let deck = toolbar::deck(&c, &win, &change, &choose, &skip);
+        runs.set_tooltip_text(Some("Runs · F6"));
+        for (btn, which) in [
+            (&runs, Drawer::Runs),
+            (&pref, Drawer::Settings),
+            (&stat, Drawer::Statistics),
+        ] {
+            let weak = Rc::downgrade(self);
+            btn.connect_clicked(move |_| {
+                if let Some(p) = weak.upgrade() {
+                    p.panel(which)
+                }
+            });
+        }
+        let head = toolbar::header(self, &runs, &stat, &pref);
+        let deck = toolbar::deck(self);
         self.area.imp().deck.set(Some(&deck));
         while let Some(child) = self.controls.first_child() {
             self.controls.remove(&child);
         }
-        self.controls.append(&header);
+        self.controls.append(&head);
         self.controls.append(&deck);
-        fade(&deck);
-        if MODES[c.mode] == Mode::Full {
-            self.controls.append(&toolbar::full(&c, &change));
-        }
-
-        let weak = Rc::downgrade(self);
-        zen.connect_clicked(move |_| {
-            if let Some(p) = weak.upgrade() {
-                p.toggle_zen()
-            }
-        });
-        let weak = Rc::downgrade(self);
-        skip.connect_clicked(move |_| {
-            if let Some(p) = weak.upgrade() {
-                p.advance()
-            }
-        });
-        let weak = Rc::downgrade(self);
-        runs.connect_clicked(move |_| {
-            if let Some(p) = weak.upgrade()
-                && let Some(w) = p.win.upgrade()
-            {
-                history::show(&w, &p.config.borrow())
-            }
-        });
-        let weak = Rc::downgrade(self);
-        colors.connect_clicked(move |_| {
-            if let Some(p) = weak.upgrade()
-                && let Some(w) = p.win.upgrade()
-            {
-                let weak = Rc::downgrade(&p);
-                palette::editor(&w, &p.area, &p.provider, &p.config.borrow(), move |c| {
-                    if let Some(p) = weak.upgrade() {
-                        p.update(c, None)
-                    }
-                });
-            }
-        });
-        for b in [&pref, &choose] {
-            let weak = Rc::downgrade(self);
-            let btn = colors.downgrade();
-            b.connect_clicked(move |_| {
-                if let Some(p) = weak.upgrade()
-                    && let Some(w) = p.win.upgrade()
-                {
-                    settings(&w, &p, btn.clone());
-                }
-            });
-        }
-        let weak = Rc::downgrade(self);
-        stat.connect_clicked(move |b| {
-            if !b.is_sensitive() {
-                return;
-            }
-            let Some(p) = weak.upgrade() else { return };
-            let profile = p.active_config().profile();
-            let weak = weak.clone();
-            b.set_sensitive(false);
-            let btn = b.downgrade();
-            glib::spawn_future_local(async move {
-                let result = gtk::gio::spawn_blocking(move || {
-                    db::open(&dir("DATA").join("notype.db"), false)
-                        .and_then(|db| db::stats(&db, profile))
-                })
-                .await;
-                let (Some(p), Some(btn)) = (weak.upgrade(), btn.upgrade()) else {
-                    return;
-                };
-                btn.set_sensitive(true);
-                if let Ok(Ok(data)) = result
-                    && let Some(w) = p.win.upgrade()
-                {
-                    stats(
-                        &w,
-                        &p.active_config(),
-                        &p.area.imp().session.borrow().as_ref().unwrap().model,
-                        data,
-                    )
-                } else {
-                    p.hint.set_text("SQLite · read failed");
-                }
-            });
-        });
-        self.keys.replace(vec![pref, stat, colors, skip, runs]);
-        let mode = MODES[self.rules.get().mode];
-        self.labels[1].set_text(if mode == Mode::Smooth {
-            c.t("ритм", "rhythm")
-        } else {
-            c.t("точность", "accuracy")
-        });
-        self.labels[2].set_text(c.t("время", "time"));
+        self.keys.replace(vec![pref, stat, runs]);
+        self.controls_state();
+        let mode = self.mode();
+        self.labels[1].set_text("accuracy");
+        self.labels[2].set_text(if self.timed() { "remaining" } else { "time" });
+        self.bar
+            .set_visible(!self.zen.get() && mode != Mode::Practice);
         self.numbers[0]
             .parent()
             .unwrap()
@@ -220,6 +114,9 @@ impl Practice {
         if self.summary.is_visible() {
             if self.summary.is_sensitive() {
                 self.summary.set_visible(false);
+                self.flow.exam.set(Exam::Ready);
+                self.refresh();
+                self.sync_gate();
             }
             self.area.grab_focus();
         } else if !self.preparing.get() {
