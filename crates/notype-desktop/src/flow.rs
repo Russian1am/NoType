@@ -90,7 +90,7 @@ impl Practice {
         if self.bench {
             return None;
         }
-        if self.flow.panel.get().is_some() {
+        if self.intro.borrow().is_some() || self.flow.panel.get().is_some() {
             return Some(Block::Panel);
         }
         if self.backpressure.get() {
@@ -122,7 +122,7 @@ impl Practice {
         if reason.is_some() && was.is_none() {
             let mut state = self.area.imp().session.borrow_mut();
             let s = state.as_mut().unwrap();
-            if self.mode() == Mode::Exam {
+            if self.mode() == Mode::Exam || s.complete() {
                 s.blur()
             } else {
                 s.pause(self.micros())
@@ -147,8 +147,7 @@ impl Practice {
         } else {
             flow.caption.remove_css_class("countdown")
         }
-        self.keyboard_slot
-            .set_opacity(if reason.is_some() { 0. } else { 1. });
+        self.sync_keyboard();
     }
     pub fn start_exam(self: &Rc<Self>) {
         if self.flow.blocked.get() != Some(Block::Ready) || !self.area.has_focus() {
@@ -198,6 +197,9 @@ impl Practice {
             let update = s.m.elapsed / 1_000_000 != elapsed / 1_000_000;
             s.m.elapsed = elapsed;
             s.expired = elapsed == limit;
+            if p.mode() == Mode::Rhythm && p.available() {
+                p.check_catch(s, p.micros());
+            }
             let expired = s.expired;
             drop(state);
             if expired {

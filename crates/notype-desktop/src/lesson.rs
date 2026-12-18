@@ -64,7 +64,7 @@ pub fn create(c: &Config, m: Model, sel: &mut Selector) -> Result<Session> {
     let words = match mode {
         Mode::Practice => 30,
         Mode::Exam if c.timed() => 50,
-        Mode::Exam | Mode::Weak => c.words,
+        Mode::Exam | Mode::Weak | Mode::Rhythm => c.words,
         _ => return Err("Legacy exercises can only be resumed".into()),
     };
     let mut text = punctuate(c, sel.block(&m, now(), words));
@@ -82,7 +82,9 @@ pub fn create(c: &Config, m: Model, sel: &mut Selector) -> Result<Session> {
     if text.trim().is_empty() {
         return Err("No available text".into());
     }
-    Ok(Session::new(&text, c.ru, m))
+    let mut s = Session::new(&text, c.ru, m);
+    s.strict = mode == Mode::Rhythm;
+    Ok(s)
 }
 
 #[test]
@@ -93,6 +95,7 @@ fn exercises_use_the_configured_language_and_length() {
         for (mode, seconds, count) in [
             (Mode::Practice, 10, 60),
             (Mode::Weak, 10, 7),
+            (Mode::Rhythm, 0, 7),
             (Mode::Exam, 0, 7),
             (Mode::Exam, 10, 50),
         ] {

@@ -51,7 +51,9 @@ impl Selector {
 
     fn pick_focused(&mut self, model: &Model, now: i64, focus: Option<u32>) -> Option<&str> {
         let size = self.corpus.size().min(self.limit).max(1);
-        if self.mode == Mode::Exam || (self.mode == Mode::Weak && focus.is_none()) {
+        if matches!(self.mode, Mode::Exam | Mode::Rhythm)
+            || (self.mode == Mode::Weak && focus.is_none())
+        {
             let mut i = self.random() % size;
             for _ in 0..6 {
                 if !self.recent.iter().any(|&(j, _)| j == i) {

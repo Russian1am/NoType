@@ -1,3 +1,5 @@
+mod rhythm;
+pub use rhythm::{CalibrationWrite, coach, draft};
 mod diagnostics;
 pub use diagnostics::{Report, Sample, report};
 mod runs;
@@ -120,6 +122,8 @@ pub fn resume(db: &Connection, p: u8, mode: Mode) -> Result<Option<Resume>> {
     }))
 }
 pub struct Batch {
+    pub coach: Option<Box<notype_core::rhythm::Coach>>,
+    pub game_accuracy: Option<f64>,
     pub profile: u8,
     pub mode: Mode,
     pub started: i64,
@@ -140,6 +144,8 @@ impl Batch {
         let capacity = s.events.len().clamp(32, 256);
         let events = std::mem::replace(&mut s.events, Vec::with_capacity(capacity));
         Self {
+            coach: None,
+            game_accuracy: None,
             profile: s.ru as u8 + 2 * (mode == Mode::Retrain) as u8,
             mode,
             started,
@@ -153,7 +159,8 @@ impl Batch {
             committed: None,
             details: (finish && s.complete() && mode != Mode::Practice)
                 .then(|| Details::capture(s, mode != Mode::Free)),
-            progress: (!finish && !matches!(mode, Mode::Free | Mode::Exam)).then(|| s.checkpoint()),
+            progress: (!finish && !matches!(mode, Mode::Free | Mode::Exam | Mode::Rhythm))
+                .then(|| s.checkpoint()),
         }
     }
 }
@@ -190,7 +197,7 @@ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Resul
         m.net(),
         m.cpm(),
         m.first_pass(),
-        m.accuracy(),
+        b.game_accuracy.unwrap_or_else(|| m.accuracy()),
         m.corrections(),
         m.kspc(),
         m.consistency,
@@ -238,12 +245,16 @@ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Resul
         tx.prepare_cached("DELETE FROM resume WHERE slot=1")?
             .execute([])?;
     }
+    if let Some(c) = &b.coach {
+        rhythm::save(&tx, p, c)?;
+    }
     if let Some(details) = &b.details {
         details.insert(&tx, id)?;
     }
     if b.finish {
         let transfer = b.done && b.mode == Mode::Transfer;
-        let practice = b.done && !transfer && !matches!(b.mode, Mode::Benchmark | Mode::Exam);
+        let practice =
+            b.done && !transfer && !matches!(b.mode, Mode::Benchmark | Mode::Exam | Mode::Rhythm);
         tx.execute("INSERT INTO daily_statistics VALUES(?,date(?,'unixepoch','localtime'),1,?,?,?,?,?,?)
 ON CONFLICT(profile,day) DO UPDATE SET blocks=blocks+1,us=us+excluded.us,chars=chars+excluded.chars,practice=practice+excluded.practice,practice_n=practice_n+excluded.practice_n,transfer=transfer+excluded.transfer,transfer_n=transfer_n+excluded.transfer_n",
 params![p,b.started,m.elapsed,m.correct,m.net()*practice as u8 as f64,practice,m.net()*transfer as u8 as f64,transfer])?;
@@ -277,6 +288,11 @@ pub fn reset_statistics(db: &mut Connection) -> Result<()> {
         DELETE FROM transitions;
         DELETE FROM settings WHERE key='next1';",
     )?;
+    for p in 0..=1 {
+        if let Some(c) = coach(&tx, p)? {
+            rhythm::save(&tx, p, &notype_core::rhythm::Coach::new(c.baseline))?;
+        }
+    }
     tx.commit()
 }
 pub fn is_locked(error: &(dyn std::error::Error + 'static)) -> bool {
@@ -313,6 +329,7 @@ fn run_job<T>(
 }
 
 enum Job {
+    Calibration(Box<CalibrationWrite>, mpsc::Sender<Result<()>>),
     Barrier(mpsc::Sender<()>),
     Save(Box<Batch>),
     Reset(mpsc::Sender<Result<()>>),
@@ -360,6 +377,15 @@ impl Worker {
             let mut current = session;
             for job in rx {
                 match job {
+                    Job::Calibration(change, reply) => {
+                        let result =
+                            run_job(&mut db, &active, |db| rhythm::calibration(db, &change));
+                        if let Err(mpsc::SendError(Err(error))) = reply.send(result)
+                            && active.upgrade().is_none()
+                        {
+                            return Err(error);
+                        }
+                    }
                     Job::Barrier(reply) => {
                         let _ = reply.send(());
                     }
@@ -392,6 +418,18 @@ impl Worker {
     pub fn barrier(&self) -> mpsc::Receiver<()> {
         let (tx, rx) = mpsc::channel();
         let _ = self.tx.try_send(Job::Barrier(tx));
+        rx
+    }
+    pub fn calibration(&self, change: CalibrationWrite) -> mpsc::Receiver<Result<()>> {
+        let (tx, rx) = mpsc::channel();
+        let job = Job::Calibration(Box::new(change), tx);
+        if self.waiting.is_none() {
+            // After begin_shutdown the GTK loop is stopped and SQLite retries are bounded.
+            let _ = self.tx.send(job);
+        } else {
+            // Disconnection of the reply channel signals backpressure to the UI.
+            let _ = self.tx.try_send(job);
+        }
         rx
     }
     pub fn waiting_for_lock(&self) -> bool {

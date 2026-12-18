@@ -2,6 +2,7 @@
 # Drive the release binary only on a private X server and synthetic data.
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source tests/calibration.bash
 if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/runs.sh" --isolated; fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -27,6 +28,7 @@ launch() {
     pid=$!
     w=$(find_window '^NoType$')
     xdotool windowfocus --sync "$w"
+    complete_onboarding
     sleep .25
 }
 stop_app() {

@@ -2,6 +2,7 @@
 # Run only in a private Xvfb instance.
 set -Eeuo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+source tests/calibration.bash
 if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/x11.sh" --isolated; fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -15,6 +16,7 @@ launch() {
     pid=$!
     window=$(timeout 8 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
     xdotool windowfocus --sync "$window"
+    complete_onboarding
     sleep .2
 }
 stop_app() {

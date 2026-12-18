@@ -49,8 +49,34 @@ fn detail(body: &Panel, c: &Config, r: &Run) {
     ));
     if let Some(d) = &r.details {
         let p = &d.parameters;
-        let mut params = format!("{} {}", d.mistakes.len(), c.t("ошибок", "errors"));
-        if matches!(r.mode, 0 | 15 | 16) {
+        let mut params = format!(
+            "{} {}",
+            p.rhythm
+                .as_ref()
+                .map_or(d.mistakes.len(), |o| o.errors as usize),
+            c.t("ошибок", "errors")
+        );
+        if let Some(o) = &p.rhythm {
+            body.append(&label(
+                &format!(
+                    "{}  ·  {} words  ·  {:.0}%",
+                    if o.victory { "Victory" } else { "Caught" },
+                    o.words,
+                    100. * o.progress
+                ),
+                "tag",
+            ));
+            let progress = label(
+                &format!(
+                    "Target {:.1} → {:.1} WPM ({:+.1})\nStable {:.1} WPM  ·  {} passed  ·  {} rolled back",
+                    o.start, o.end, o.delta, o.stable, o.passed, o.failed
+                ),
+                "dim",
+            );
+            progress.set_wrap(true);
+            body.append(&progress);
+        }
+        if matches!(r.mode, 0 | 15 | 16 | 17) {
             if p.seconds == 0 {
                 params.push_str(&format!("   ·   {} {}", c.t("Слова", "Words"), p.words));
             }

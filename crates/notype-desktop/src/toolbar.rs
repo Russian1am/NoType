@@ -147,8 +147,8 @@ pub fn deck(p: &Rc<Practice>) -> Panel {
         ("Free Practice", Some(Mode::Practice)),
         ("Exam", Some(Mode::Exam)),
         ("Weak Keys", Some(Mode::Weak)),
+        ("Rhythm", Some(Mode::Rhythm)),
         ("Race", None),
-        ("Rhythm", None),
         ("Audio", None),
         ("Zero-to-Hero", None),
     ] {

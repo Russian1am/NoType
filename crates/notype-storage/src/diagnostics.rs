@@ -16,7 +16,10 @@ impl Sample {
     }
 }
 pub(super) fn save(tx: &Connection, b: &Batch) -> Result<()> {
-    if !matches!(b.mode, Mode::Practice | Mode::Weak | Mode::Exam) {
+    if !matches!(
+        b.mode,
+        Mode::Practice | Mode::Weak | Mode::Exam | Mode::Rhythm
+    ) {
         return Ok(());
     }
     let mut totals = HashMap::<u32, Sample>::new();
@@ -59,6 +62,7 @@ pub(super) fn save(tx: &Connection, b: &Batch) -> Result<()> {
 }
 #[derive(Default)]
 pub struct Report {
+    pub coach: Option<notype_core::rhythm::Coach>,
     pub exams: u64,
     pub performance: [Option<f64>; 5],
     pub keys: HashMap<u32, Sample>,
@@ -67,7 +71,10 @@ pub struct Report {
     pub baseline: f64,
 }
 pub fn report(db: &Connection, p: u8) -> Result<Report> {
-    let mut out = Report::default();
+    let mut out = Report {
+        coach: coach(db, p)?,
+        ..Report::default()
+    };
     (out.exams, out.performance) = db.query_row(
         "SELECT count(*),max(net),avg(net),min(net),
         avg(CASE WHEN json_valid(mistakes) THEN json_array_length(mistakes) END),avg(accuracy)*100

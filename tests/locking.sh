@@ -2,6 +2,7 @@
 # Keep the real user's database and display out of lock-contention tests.
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source tests/calibration.bash
 if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/locking.sh" --isolated; fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -14,6 +15,8 @@ find_window() { timeout 8 xdotool search --onlyvisible --sync --name "$1" | tail
 ./run.sh &
 pid=$!
 w=$(find_window '^NoType$')
+xdotool windowfocus --sync "$w"
+complete_onboarding
 sleep .3
 if timeout 3 ./run.sh 2>"$tmp/error"; then exit 1; fi
 grep -q 'already running' "$tmp/error"

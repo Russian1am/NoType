@@ -10,6 +10,7 @@ fn action(
 ) -> gtk::Button {
     let b = button(name);
     b.add_css_class("tool");
+    b.set_focus_on_click(false);
     if active {
         b.add_css_class("selected");
     }
@@ -161,8 +162,27 @@ fn training(row: &Panel, p: &Rc<Practice>, c: &Config) {
     let caps = action(p, "Capitals", c.capitals, |cfg| {
         cfg.capitals = !cfg.capitals
     });
-    let keys = action(p, "Keyboard", c.keyboard, |cfg| {
-        cfg.keyboard = !cfg.keyboard
+    // Keep the button mounted through rapid clicks, even during a reveal.
+    let keys = button("Keyboard");
+    keys.add_css_class("tool");
+    keys.set_focus_on_click(false);
+    if c.keyboard {
+        keys.add_css_class("selected");
+    }
+    let weak = Rc::downgrade(p);
+    keys.connect_clicked(move |b| {
+        let Some(p) = weak.upgrade() else { return };
+        let enabled = !p.config.borrow().keyboard;
+        p.config.borrow_mut().keyboard = enabled;
+        if enabled {
+            b.add_css_class("selected");
+        } else {
+            b.remove_css_class("selected");
+        }
+        p.area.grab_focus();
+        p.sync_keyboard();
+        p.refresh();
+        p.persist();
     });
     let blind = action(p, "Blind Mode", c.display.half, |cfg| {
         cfg.display.half = !cfg.display.half
@@ -177,7 +197,8 @@ fn training(row: &Panel, p: &Rc<Practice>, c: &Config) {
         row.append(b);
     }
     row.append(&blind_options(p, c));
-    let count = (p.mode() == Mode::Weak).then(|| Number::Words.menu(p, c.words));
+    let count =
+        matches!(p.mode(), Mode::Weak | Mode::Rhythm).then(|| Number::Words.menu(p, c.words));
     let words = c.words;
     if let Some(menu) = &count {
         separator(row);

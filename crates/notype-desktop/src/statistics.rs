@@ -134,6 +134,18 @@ fn populate(body: &Panel, ru: bool, data: db::Report) {
         grid.insert(&metric(&value, title), -1);
     }
     body.append(&grid);
+    if let Some(c) = &data.coach {
+        section(body, "Rhythm");
+        let text = label(
+            &format!(
+                "Calibration {:.1} WPM   ·   Stable {:.1} WPM   ·   Target {:.1} WPM\n{} confirmed increases   ·   {} rollbacks",
+                c.baseline.wpm, c.stable, c.target, c.passed, c.failed
+            ),
+            "dim",
+        );
+        text.set_wrap(true);
+        body.append(&text);
+    }
     section(body, "Worst Key Transitions");
     for (title, rows) in ["Bigrams", "Sequences · 3–4 characters"]
         .into_iter()

@@ -27,7 +27,10 @@ pub fn controls(parent: &gtk::Box, p: &Rc<Practice>) {
     );
     warning.set_wrap(true);
     body.append(&warning);
-    body.append(&label("Settings and dictionaries will be kept.", "dim"));
+    body.append(&label(
+        "Settings, dictionaries and calibration will be kept.",
+        "dim",
+    ));
     let confirm = button("Yes, continue");
     body.append(&confirm);
     let prompt = label(PHRASE, "tag");

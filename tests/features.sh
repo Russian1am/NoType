@@ -2,6 +2,7 @@
 # Synthetic data in a private X server. Never reset a user's database.
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source tests/calibration.bash
 if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/features.sh" --isolated; fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -16,6 +17,7 @@ click(){ xdotool mousemove --window "$1" "$2" "$3" click 1; sleep .38; }
 pid=$!
 w=$(findwin NoType)
 xdotool windowfocus --sync "$w"
+complete_onboarding
 sleep .35
 # Direct controls are in the second row, with the mode selector above.
 click "$w" 400 183

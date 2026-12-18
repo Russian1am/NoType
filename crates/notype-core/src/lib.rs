@@ -2,6 +2,7 @@ pub mod adaptive;
 pub mod corpus;
 pub mod full;
 pub mod learner;
+pub mod rhythm;
 pub mod segments;
 pub mod typing;
 
@@ -73,11 +74,12 @@ pub enum Mode {
     Practice,
     Exam,
     Weak,
+    Rhythm,
 }
-pub const MODES: [Mode; 17] = {
+pub const MODES: [Mode; 18] = {
     use Mode::*;
     [
         Adaptive, Drill, Accuracy, Speed, Smooth, Review, Transfer, Code, Numbers, Learn, Retrain,
-        Benchmark, Free, Full, Practice, Exam, Weak,
+        Benchmark, Free, Full, Practice, Exam, Weak, Rhythm,
     ]
 };

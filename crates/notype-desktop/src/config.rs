@@ -64,7 +64,7 @@ pub struct Rules {
 // checkpoints keep working. Only inactive modes need a separate snapshot.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct TrainingSettings {
-    ru: bool,
+    pub ru: bool,
     punctuation: bool,
     capitals: bool,
     keyboard: bool,
@@ -114,6 +114,7 @@ pub struct Config {
     pub unfinished: Option<Rules>,
     pub practice: Option<TrainingSettings>,
     pub weak: Option<TrainingSettings>,
+    pub rhythm: Option<TrainingSettings>,
     pub exam: Option<ExamSettings>,
 }
 impl Default for Config {
@@ -147,6 +148,7 @@ impl Default for Config {
             unfinished: None,
             practice: None,
             weak: None,
+            rhythm: None,
             exam: None,
         }
     }
@@ -205,7 +207,7 @@ impl Config {
         }
         let mut c: Self = toml::from_str(&fs::read_to_string(path)?)?;
         c.english = true;
-        c.mode = c.mode.min(Mode::Weak as usize);
+        c.mode = c.mode.min(Mode::Rhythm as usize);
         c.words = c.words.clamp(1, 300);
         c.seconds = c.seconds.min(300);
         c.vocabulary = c.vocabulary.clamp(200, 25000);
@@ -235,7 +237,7 @@ impl Config {
         if self.english { en } else { ru }
     }
     pub fn select_mode(&mut self, mode: Mode) {
-        // Seed both training modes from a pre-split config before enforcing
+        // Seed training modes from a pre-split config before enforcing
         // exam rules. Later switches replace only the outgoing snapshot.
         let current = TrainingSettings {
             ru: self.ru,
@@ -254,6 +256,9 @@ impl Config {
         if self.mode == Mode::Weak as usize || self.weak.is_none() {
             self.weak = Some(current);
         }
+        if self.mode == Mode::Rhythm as usize || self.rhythm.is_none() {
+            self.rhythm = Some(current);
+        }
         if self.mode == Mode::Exam as usize || self.exam.is_none() {
             self.exam = Some(ExamSettings {
                 words: self.words,
@@ -264,6 +269,7 @@ impl Config {
         let training = match mode {
             Mode::Practice => self.practice.take(),
             Mode::Weak => self.weak.take(),
+            Mode::Rhythm => self.rhythm.take(),
             Mode::Exam => {
                 let exam = self.exam.take().unwrap();
                 self.words = exam.words.clamp(1, 300);
@@ -307,7 +313,7 @@ impl Config {
         }
     }
     pub fn set_rules(&mut self, r: Rules) {
-        self.mode = r.mode.min(Mode::Weak as usize);
+        self.mode = r.mode.min(Mode::Rhythm as usize);
         self.ru = r.ru;
         self.words = r.words.clamp(1, 300);
         self.seconds = r.seconds.min(300);
@@ -432,7 +438,7 @@ fn legacy_exam_preferences_seed_training_before_exam_defaults() {
         toml::from_str("mode=15\nru=false\nkeyboard=true\n[display]\nhalf=true").unwrap();
     c.select_mode(Mode::Exam);
     assert!(c.punctuation && c.capitals && !c.keyboard && !c.display.half);
-    for mode in [Mode::Weak, Mode::Practice] {
+    for mode in [Mode::Weak, Mode::Practice, Mode::Rhythm] {
         c.select_mode(mode);
         assert!(!c.ru && !c.punctuation && !c.capitals && c.keyboard && c.display.half);
     }

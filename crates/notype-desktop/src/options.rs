@@ -51,6 +51,28 @@ pub fn settings(p: &Rc<Practice>, body: &Panel) {
         }
     });
     body.append(&appearance);
+    let recalibrate = button("Recalibrate   ·   20 words");
+    let weak = Rc::downgrade(p);
+    if matches!(p.flow.exam.get(), Exam::Running | Exam::Countdown(_))
+        || p.mode() == Mode::Rhythm
+            && (p.summary.is_visible()
+                || p.area
+                    .imp()
+                    .session
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|s| s.m.keys > 0))
+    {
+        recalibrate.set_sensitive(false);
+        recalibrate.set_tooltip_text(Some("Finish or restart the current round first"));
+    }
+    recalibrate.connect_clicked(move |_| {
+        if let Some(p) = weak.upgrade() {
+            p.close_panel();
+            p.calibrate(None);
+        }
+    });
+    body.append(&recalibrate);
     let text = section(body, "Text display");
     let d = c.display;
     let font = gtk::Entry::new();

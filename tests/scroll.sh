@@ -2,6 +2,7 @@
 # Identical input across views, with a correction across the first sentence.
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source tests/calibration.bash
 if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/scroll.sh" --isolated; fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -16,6 +17,10 @@ for scroll in line code static sentence; do
     pid=$!
     w=$(timeout 7 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
     xdotool windowfocus "$w"
+    complete_onboarding
+    # From the same empty skill model, both modes pick the same seeded text.
+    mkdir -p "$home/game/notype"
+    sqlite3 "$db" ".backup '$home/game/notype/notype.db'"
     sleep .35
     xdotool key x
     sleep .4
@@ -33,6 +38,21 @@ for scroll in line code static sentence; do
     [[ $(sqlite3 "$db" "SELECT json_extract(parameters,'$.punctuation') FROM run_details") == 1 ]]
     xdotool key alt+F4
     timeout 6 tail --pid="$pid" -f /dev/null
+    wait "$pid"
+    export XDG_DATA_HOME="$home/game"
+    db="$home/game/notype/notype.db"
+    sed -i 's/^mode=16$/mode=17/' "$home/config/notype/config.toml"
+    ./run.sh &
+    pid=$!
+    w=$(timeout 7 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
+    xdotool windowfocus --sync "$w"
+    sleep .35
+    xdotool type --delay 22 "${text:0:boundary-1}x"
+    sleep .2
+    xdotool type --delay 22 "${text:boundary-1}"
+    sleep .5
+    [[ $(sqlite3 "$db" "SELECT count(*) FROM sessions JOIN run_details ON session=id WHERE done=1 AND mode=17 AND json_extract(parameters,'$.rhythm.victory')=1 AND json_extract(parameters,'$.rhythm.errors')=1") == 1 ]]
+    xdotool key alt+F4
     wait "$pid"
     echo "$scroll passed"
 done

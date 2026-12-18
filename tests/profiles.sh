@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source tests/calibration.bash
 if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/profiles.sh" --isolated; fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_CACHE_HOME=$tmp/cache XDG_STATE_HOME=$tmp/state GTK_A11Y=none GDK_BACKEND=x11
+mkdir -p "$tmp/config/notype"
+echo ru=false > "$tmp/config/notype/config.toml"
 ./run.sh &
 pid=$!
 w=$(timeout 7 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
 xdotool windowfocus --sync "$w"
+complete_onboarding
 sleep .35
 cfg=$tmp/config/notype/config.toml
 editor() {

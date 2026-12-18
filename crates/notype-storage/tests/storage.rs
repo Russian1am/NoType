@@ -454,3 +454,114 @@ fn statistics_read_includes_last_autosave() {
     writer.close().unwrap();
     std::fs::remove_file(tmp).unwrap();
 }
+
+#[test]
+fn rhythm_trial_survives_restart_and_recalibration_keeps_history() {
+    use notype_core::rhythm::{Coach, Draft, Outcome, Phase, Samples};
+    use notype_core::typing::Metrics;
+    let path = std::env::temp_dir().join(format!(
+        "notype-trial-{}-{}.db",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let db = open(&path, false).unwrap();
+    let writer = Worker::start(db, 0);
+    let mut samples = Samples::default();
+    for _ in 0..100 {
+        samples.record(true, 150000);
+    }
+    let baseline = samples
+        .finish(Metrics {
+            correct: 100,
+            printable: 100,
+            elapsed: 15_000_000,
+            ..Default::default()
+        })
+        .unwrap();
+    let mut c = Coach::new(baseline.clone());
+    let draft_session = Session::new("one ".repeat(20).trim(), false, Model::default());
+    writer
+        .calibration(CalibrationWrite::Pending(Draft {
+            progress: draft_session.checkpoint(),
+            ru: false,
+            samples: Samples::default(),
+        }))
+        .recv()
+        .unwrap()
+        .unwrap();
+    let reader = open(&path, false).unwrap();
+    assert!(draft(&reader).unwrap().is_some() && coach(&reader, 0).unwrap().is_none());
+    writer
+        .calibration(CalibrationWrite::Complete(false, c.clone()))
+        .recv()
+        .unwrap()
+        .unwrap();
+    assert!(draft(&reader).unwrap().is_none());
+    for _ in 0..200 {
+        c.observe(true, true, 12. / 90.);
+    }
+    assert_eq!(c.phase, Phase::Validation);
+    let mut s = Session::new("go", false, Default::default());
+    for (i, ch) in "go".chars().enumerate() {
+        s.input(
+            Key {
+                ch: Some(ch),
+                physical: i as u32,
+                us: 150000 * i as u64,
+                ..Default::default()
+            },
+            0,
+        );
+    }
+    let mut b = Batch::take(&mut s, Mode::Rhythm, 1, true);
+    b.coach = Some(Box::new(c));
+    b.details.as_mut().unwrap().parameters.rhythm = Some(Outcome {
+        victory: true,
+        progress: 1.,
+        errors: 2,
+        words: 1,
+        ..Default::default()
+    });
+    b.game_accuracy = Some(0.5);
+    writer.drain(Box::new(b)).unwrap();
+    writer.close().unwrap();
+    drop(reader);
+    let db = open(&path, false).unwrap();
+    let mut loaded = coach(&db, 0).unwrap().unwrap();
+    assert!(coach(&db, 1).unwrap().is_none());
+    assert_eq!(loaded.phase, Phase::Validation);
+    for _ in 200..360 {
+        loaded.observe(true, true, 12. / 90.);
+    }
+    assert_eq!(loaded.passed, 1);
+    assert_eq!(stats(&db, 0).unwrap().practice, 0.);
+    assert_eq!(report(&db, 0).unwrap().exams, 0);
+    let writer = Worker::start(db, 0);
+    let mut new = Coach::new(baseline);
+    new.target = 72.;
+    writer
+        .calibration(CalibrationWrite::Complete(false, new))
+        .recv()
+        .unwrap()
+        .unwrap();
+    writer.close().unwrap();
+    let db = open(&path, false).unwrap();
+    assert_eq!(coach(&db, 0).unwrap().unwrap().target, 72.);
+    let record = summaries(&db, i64::MAX).unwrap().pop().unwrap();
+    assert_eq!((record.errors, record.accuracy), (Some(2), 0.5));
+    assert!(
+        run(&db, record.id)
+            .unwrap()
+            .details
+            .unwrap()
+            .parameters
+            .rhythm
+            .unwrap()
+            .victory
+    );
+    drop(db);
+    std::fs::remove_file(path).unwrap();
+}

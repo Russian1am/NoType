@@ -85,7 +85,10 @@ impl Practice {
         }
         self.controls.append(&head);
         self.controls.append(&deck);
-        if matches!(self.mode(), Mode::Practice | Mode::Weak | Mode::Exam) {
+        if matches!(
+            self.mode(),
+            Mode::Practice | Mode::Weak | Mode::Exam | Mode::Rhythm
+        ) {
             self.controls.append(&parameters::strip(self, &c));
         }
         self.keys.replace(vec![pref, stat, runs]);
@@ -94,30 +97,45 @@ impl Practice {
         self.labels[1].set_text("accuracy");
         self.labels[2].set_text(if self.timed() { "remaining" } else { "time" });
         self.bar
-            .set_visible(!self.zen.get() && mode != Mode::Practice);
+            .set_visible(!self.zen.get() && !matches!(mode, Mode::Practice | Mode::Rhythm));
         self.numbers[0]
             .parent()
             .unwrap()
             .set_visible(c.metrics && mode != Mode::Benchmark);
         self.showing_metrics.set(None);
-        let visible = (c.keyboard || mode == Mode::Learn) && mode != Mode::Benchmark;
+        self.sync_keyboard();
+    }
+    pub fn sync_keyboard(&self) {
+        let enabled = self.config.borrow().keyboard || self.mode() == Mode::Learn;
+        let show = enabled && self.mode() != Mode::Benchmark && self.available();
         let ru = self.rules.get().ru;
-        if visible && self.keyboard.borrow().as_ref().is_none_or(|k| k.ru != ru) {
+        if show && self.keyboard.borrow().as_ref().is_none_or(|k| k.ru != ru) {
             if let Some(k) = self.keyboard.take() {
                 self.keyboard_slot.remove(&k.view);
             }
             let k = Keyboard::new(ru, None);
             self.keyboard_slot.append(&k.view);
+            let next = self
+                .area
+                .imp()
+                .session
+                .borrow()
+                .as_ref()
+                .and_then(|s| s.target.get(s.cursor()).copied());
+            k.light(None, next);
+            self.lit.set(next);
             self.keyboard.replace(Some(k));
-            self.lit.set(None);
         }
-        self.keyboard_reveal.set_reveal_child(visible);
+        if self.keyboard_reveal.reveals_child() != show {
+            self.keyboard_reveal.set_reveal_child(show);
+        }
     }
     pub(super) fn advance(self: &Rc<Self>) {
         if self.summary.is_visible() {
             if self.summary.is_sensitive() {
                 self.summary.set_visible(false);
                 self.flow.exam.set(Exam::Ready);
+                self.new_chase();
                 self.refresh();
                 self.sync_gate();
             }

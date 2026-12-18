@@ -79,7 +79,7 @@ pub fn weak(m: &Model) -> String {
         .collect::<Vec<_>>()
         .join("   ·   ")
 }
-pub fn modes(_: &Config) -> [&'static str; 17] {
+pub fn modes(_: &Config) -> [&'static str; 18] {
     [
         "Adaptive words",
         "Microdrill",
@@ -98,6 +98,7 @@ pub fn modes(_: &Config) -> [&'static str; 17] {
         "Free Practice",
         "Exam",
         "Weak Keys",
+        "Rhythm",
     ]
 }
 /// GTK's frame clock owns transitions. Input and timing never wait on animation.

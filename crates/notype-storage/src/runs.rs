@@ -4,6 +4,8 @@ use rusqlite::{Connection, Result, params};
 #[derive(Default, serde::Serialize, serde::Deserialize, Debug)]
 #[serde(default)]
 pub struct Parameters {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rhythm: Option<notype_core::rhythm::Outcome>,
     pub words: usize,
     pub seconds: u32,
     pub vocabulary: usize,
@@ -78,7 +80,7 @@ pub struct Summary {
 
 pub fn summaries(db: &Connection, before: i64) -> Result<Vec<Summary>> {
     let mut query = db.prepare(
-        "SELECT id, datetime(started,'unixepoch','localtime'), mode, net, accuracy, us, (SELECT CASE WHEN json_valid(mistakes) THEN json_array_length(mistakes) END FROM run_details WHERE session=id),profile%2
+        "SELECT id, datetime(started,'unixepoch','localtime'), mode, net, accuracy, us, (SELECT CASE WHEN json_valid(parameters) AND json_extract(parameters,'$.rhythm.errors') IS NOT NULL THEN json_extract(parameters,'$.rhythm.errors') WHEN json_valid(mistakes) THEN json_array_length(mistakes) END FROM run_details WHERE session=id),profile%2
          FROM sessions WHERE done=1 AND id<? ORDER BY id DESC LIMIT 30",
     )?;
     query

@@ -32,7 +32,7 @@ impl Geometry {
         let range = if scroll == Scroll::Sentence {
             let mut index = obj.imp().sentences.borrow_mut();
             let parts = index.get_or_insert_with(|| segments(&session.target));
-            let pos = session.m.pos.min(session.target.len().saturating_sub(1));
+            let pos = session.cursor().min(session.target.len().saturating_sub(1));
             let part = parts.partition_point(|r| r.end <= pos);
             parts.get(part).cloned().unwrap_or(0..0)
         } else {
@@ -365,13 +365,7 @@ mod imp {
             let Some(s) = binding.as_ref() else { return };
             let options = self.options.get();
             let scroll = options.scroll;
-            let deck = self
-                .deck
-                .upgrade()
-                .map(|d| d.width())
-                .filter(|w| *w > 0)
-                .unwrap_or(850);
-            let block = (deck * 6 / 5).min(obj.width() - 16);
+            let block = obj.block_width();
             let gutter = if scroll == Scroll::Code { 60 } else { 0 };
             let width = block - gutter;
             if width < 1 {
@@ -384,7 +378,7 @@ mod imp {
                     || g.scroll != scroll
                     || !g
                         .range
-                        .contains(&s.m.pos.min(s.target.len().saturating_sub(1)))
+                        .contains(&s.cursor().min(s.target.len().saturating_sub(1)))
             });
             if fresh {
                 let sentence_change = scroll == Scroll::Sentence
@@ -400,7 +394,8 @@ mod imp {
             if g.boxes.is_empty() {
                 return;
             }
-            let pos = s.m.pos - g.range.start + g.prefix;
+            let typed_end = s.m.pos - g.range.start + g.prefix;
+            let pos = s.cursor() - g.range.start + g.prefix;
             let palette = self.colors.borrow();
             let cur = g.boxes[pos.min(g.boxes.len() - 1)];
             let h = obj.height() as f32;
@@ -526,11 +521,11 @@ mod imp {
                     typed[i - prefix] == target[i - prefix]
                 }
             };
-            while i < pos {
+            while i < typed_end {
                 let b = g.boxes[i];
                 let ok = matched(i);
                 let mut j = i + 1;
-                while j < pos && g.boxes[j].y() == b.y() && matched(j) == ok {
+                while j < typed_end && g.boxes[j].y() == b.y() && matched(j) == ok {
                     j += 1
                 }
                 let end = g.boxes[j - 1];
@@ -615,6 +610,16 @@ mod imp {
 }
 glib::wrapper! {pub struct TypingArea(ObjectSubclass<imp::Area>) @extends gtk::Widget,@implements gtk::Accessible,gtk::Buildable,gtk::ConstraintTarget;}
 impl TypingArea {
+    pub fn block_width(&self) -> i32 {
+        let deck = self
+            .imp()
+            .deck
+            .upgrade()
+            .map(|d| d.width())
+            .filter(|w| *w > 0)
+            .unwrap_or(850);
+        (deck * 6 / 5).min(self.width() - 16)
+    }
     pub fn configure(&self, options: DisplayOptions, smooth: bool) {
         let imp = self.imp();
         imp.options.set(options);

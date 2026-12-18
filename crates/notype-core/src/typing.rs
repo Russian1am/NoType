@@ -193,6 +193,7 @@ pub struct Session {
     pub model: Model,
     pub ru: bool,
     pub train: bool,
+    pub strict: bool,
     held: [Option<(u64, bool)>; 512],
     active: usize,
     start: Option<u64>,
@@ -218,6 +219,7 @@ impl Session {
             model,
             ru,
             train: true,
+            strict: false,
             held: [None; 512],
             active: 0,
             start: None,
@@ -261,6 +263,11 @@ impl Session {
     pub fn elapsed_at(&self, us: u64) -> u64 {
         self.carry + self.start.map_or(0, |t| us.saturating_sub(t))
     }
+    pub fn reset_clock(&mut self) {
+        self.start = None;
+        self.carry = 0;
+        self.m.elapsed = 0;
+    }
     pub fn start_clock(&mut self, us: u64) {
         self.start.get_or_insert(us);
     }
@@ -302,8 +309,18 @@ impl Session {
         self.last = None;
         self.clean = false
     }
+    /// A pending mistake in strict mode is painted at the retry position.
+    pub fn cursor(&self) -> usize {
+        if self.strict {
+            self.m.correct as usize
+        } else {
+            self.m.pos
+        }
+    }
     pub fn complete(&self) -> bool {
-        self.expired || self.m.pos == self.target.len()
+        self.expired
+            || (self.m.pos == self.target.len()
+                && (!self.strict || self.m.pos == self.m.correct as usize))
     }
     pub fn input(&mut self, key: Key, now: i64) -> bool {
         let i = self.typed.len();
@@ -361,6 +378,14 @@ impl Session {
             self.events.push(e);
             return true;
         }
+        // In Rhythm a wrong key remains red until Backspace or a retry.
+        // Never skip an untyped position, including the last character.
+        if self.strict && printable && m.pos > m.correct as usize {
+            self.typed.pop();
+            m.pos -= 1;
+            e.at = m.pos;
+            e.expected = self.target.get(m.pos).copied();
+        }
         if !printable || e.expected.is_none() {
             self.events.push(e);
             return false;
@@ -372,6 +397,7 @@ impl Session {
             .map_or(0, |t| key.us.saturating_sub(t));
         e.interruption = e.iki > 2_500_000;
         let ok = e.expected == Some(c);
+        let i = m.pos;
         let first = m.retired + i == m.attempts as usize;
         let mut ms = 0.;
         if first {

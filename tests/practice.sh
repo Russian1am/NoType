@@ -2,6 +2,7 @@
 # Real input across rolling boundaries and an old checkpoint. Private data only.
 set -Eeuo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+source tests/calibration.bash
 if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/practice.sh" --isolated; fi
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
@@ -16,6 +17,7 @@ launch(){
     pid=$!
     w=$(timeout 8 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
     xdotool windowfocus --sync "$w"
+    complete_onboarding
     sleep .4
 }
 stop(){
