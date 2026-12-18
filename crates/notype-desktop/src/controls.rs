@@ -85,6 +85,9 @@ impl Practice {
         }
         self.controls.append(&head);
         self.controls.append(&deck);
+        if matches!(self.mode(), Mode::Practice | Mode::Weak | Mode::Exam) {
+            self.controls.append(&parameters::strip(self, &c));
+        }
         self.keys.replace(vec![pref, stat, runs]);
         self.controls_state();
         let mode = self.mode();

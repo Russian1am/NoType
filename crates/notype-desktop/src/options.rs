@@ -8,7 +8,13 @@ fn row(parent: &Panel, name: &str, w: &impl IsA<gtk::Widget>) {
     row.append(w);
     parent.append(&row);
 }
-fn number(parent: &Panel, name: &str, min: i32, max: i32, value: i32) -> gtk::SpinButton {
+pub(super) fn number(
+    parent: &Panel,
+    name: &str,
+    min: i32,
+    max: i32,
+    value: i32,
+) -> gtk::SpinButton {
     let s = gtk::SpinButton::with_range(min.into(), max.into(), 1.);
     s.set_value(value.into());
     s.set_numeric(true);
@@ -30,105 +36,8 @@ fn section(parent: &Panel, name: &str) -> Panel {
     parent.append(&b);
     b
 }
-fn notice(body: &Panel) {
-    let notice = label("Changing the text restarts the exercise.", "dim");
-    notice.set_wrap(true);
-    notice.set_xalign(0.);
-    body.append(&notice);
-}
-
-pub fn training(p: &Rc<Practice>, body: &Panel, shell: &Panel) {
-    body.set_spacing(8);
-    body.add_css_class("training");
-    let c = p.config.borrow().clone();
-    let general = section(body, "Language");
-    let language = gtk::DropDown::from_strings(&["Russian · JCUKEN", "English · QWERTY"]);
-    language.set_selected((!c.ru) as u32);
-    row(&general, "Typing language", &language);
-    let vocab = number(&general, "Dictionary size", 200, 25000, c.vocabulary as i32);
-    let words = (c.mode == Mode::Weak as usize)
-        .then(|| number(&general, "Word count", 1, 300, c.words as i32));
-    let typing = section(body, "Typing");
-    let punctuation = check(&typing, "Punctuation", c.punctuation);
-    let capitals = check(&typing, "Capital letters", c.capitals);
-    let blind = check(&typing, "Blind Mode", c.display.half);
-    let details = Panel::new(Vertical, 8);
-    let visible = number(
-        &details,
-        "Visible characters",
-        1,
-        100,
-        c.display.visible.into(),
-    );
-    let pixels = number(&details, "Blind pixel size", 3, 12, c.display.pixels.into());
-    blind
-        .bind_property("active", &details, "visible")
-        .sync_create()
-        .build();
-    typing.append(&details);
-    let keyboard = section(body, "Keyboard");
-    let kb = check(&keyboard, "Keyboard hints", c.keyboard);
-    let apply = button("Apply settings");
-    apply.add_css_class("primary");
-    for card in [&general, &typing, &keyboard] {
-        card.set_spacing(6);
-    }
-    notice(body);
-    shell.append(&apply);
-    let weak = Rc::downgrade(p);
-    apply.connect_clicked(move |_| {
-        let Some(p) = weak.upgrade() else { return };
-        let mut cfg = p.config.borrow().clone();
-        cfg.ru = language.selected() == 0;
-        cfg.vocabulary = vocab.value_as_int() as usize;
-        if let Some(words) = &words {
-            cfg.words = words.value_as_int() as usize;
-        }
-        cfg.punctuation = punctuation.is_active();
-        cfg.capitals = capitals.is_active();
-        cfg.display.half = blind.is_active();
-        cfg.display.visible = visible.value_as_int() as u8;
-        cfg.display.pixels = pixels.value_as_int() as u8;
-        cfg.keyboard = kb.is_active();
-        p.close_panel();
-        p.update(cfg);
-    });
-}
-
 pub fn settings(p: &Rc<Practice>, body: &Panel) {
     let c = p.config.borrow().clone();
-    let exam = if c.mode == Mode::Exam as usize {
-        let mode = section(body, "Exam");
-        let lang = if c.ru { "Russian" } else { "English" };
-        let note = label(&format!("{lang}  ·  Punctuation and capitals on"), "dim");
-        note.set_wrap(true);
-        mode.append(&note);
-        let vocab = number(&mode, "Dictionary size", 200, 25000, c.vocabulary as i32);
-        let timed = check(&mode, "Time limit", c.timed());
-        let words = number(&mode, "Word count", 1, 300, c.words as i32);
-        let seconds = number(&mode, "Seconds", 1, 300, c.seconds.max(1) as i32);
-        timed
-            .bind_property("active", &words.parent().unwrap(), "visible")
-            .invert_boolean()
-            .sync_create()
-            .build();
-        timed
-            .bind_property("active", &seconds.parent().unwrap(), "visible")
-            .sync_create()
-            .build();
-        notice(&mode);
-        Some((vocab, timed, words, seconds))
-    } else {
-        let training = button(&format!("{} settings    ›", modes(&c)[c.mode]));
-        let weak = Rc::downgrade(p);
-        training.connect_clicked(move |_| {
-            if let Some(p) = weak.upgrade() {
-                p.panel(Drawer::Mode);
-            }
-        });
-        body.append(&training);
-        None
-    };
     let general = section(body, "General");
     let live = check(&general, "Live statistics", c.metrics);
     let apply = button("Apply settings");
@@ -174,15 +83,6 @@ pub fn settings(p: &Rc<Practice>, body: &Panel) {
         let Some(p) = weak.upgrade() else { return };
         let mut cfg = p.config.borrow().clone();
         cfg.metrics = live.is_active();
-        if let Some((vocab, timed, words, seconds)) = &exam {
-            cfg.vocabulary = vocab.value_as_int() as usize;
-            cfg.words = words.value_as_int() as usize;
-            cfg.seconds = if timed.is_active() {
-                seconds.value_as_int() as u32
-            } else {
-                0
-            };
-        }
         cfg.smooth = smooth.is_active();
         if !font.text().trim().is_empty() {
             cfg.font = font.text().into();

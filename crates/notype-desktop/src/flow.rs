@@ -3,7 +3,6 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Drawer {
     Settings,
-    Mode,
     Themes,
     Runs,
     Statistics,
@@ -268,10 +267,6 @@ impl Practice {
         let (i, title) = match which {
             Drawer::Busy => (2, "Database busy"),
             Drawer::Settings => (0, "Settings"),
-            Drawer::Mode => {
-                let c = self.config.borrow();
-                (0, modes(&c)[c.mode])
-            }
             Drawer::Themes => (0, "Appearance & Themes"),
             Drawer::Runs => (1, "Runs"),
             Drawer::Statistics => (2, "Statistics"),
@@ -331,7 +326,6 @@ impl Practice {
                 body.append(&exit);
             }
             Drawer::Settings => options::settings(self, &body),
-            Drawer::Mode => options::training(self, &body, &shell),
             Drawer::Themes => {
                 let weak = Rc::downgrade(self);
                 palette::editor(

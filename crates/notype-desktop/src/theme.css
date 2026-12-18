@@ -25,8 +25,8 @@ progressbar progress {background:@progress@;min-height:2px;min-width:2px;border:
 separator {background:@border@;}
 .deck {background:@panel@;border:1px solid @border@;border-radius:15px;padding:12px 14px;box-shadow:0 6px 16px alpha(black,0.12);}
 .segments {background:@inset@;border-radius:9px;padding:3px;}
-button.tool {border-color:transparent;background:transparent;color:@muted@;padding:6px 9px;font-size:15px;min-height:23px;border-radius:6px;}
-button.tool:hover, button.tool:focus-visible {color:@accent@;background:@inset@;}
+button.tool, menubutton.parameter > button {border-color:transparent;background:transparent;color:@muted@;padding:6px 9px;font-size:15px;min-height:23px;border-radius:6px;}
+button.tool:hover, button.tool:focus-visible, menubutton.parameter > button:hover {color:@accent@;background:@inset@;}
 button.tool:focus-visible {border-color:@accent@;}
 button.selected {color:@accent@;border-color:alpha(@accent@,0.35);background:@selection@;}
 button.symbol {color:@foreground@;padding:6px 9px;}
@@ -38,14 +38,14 @@ colorbutton button, colorbutton colorswatch {min-height:25px;min-width:30px;padd
 .run {font:15px monospace;}
 list, list row, textview text {background:@background@;color:@foreground@;}
 list row:hover {background:@selection@;}
-menubutton button, spinbutton, spinbutton button {background:@inset@;color:@foreground@;padding:4px;}
+menubutton:not(.parameter) > button, spinbutton, spinbutton button {background:@inset@;color:@foreground@;padding:4px;}
 checkbutton {color:@foreground@;}
 .deck {margin:0 20px;}
 .deck separator.vertical {margin:0 8px;}
 .compact .deck {padding:8px 6px;margin:0;}
 .compact .deck separator.vertical {margin:0;}
 .compact .segments {padding:1px;}
-.compact button.tool, .compact button.symbol {font-size:13px;padding:5px 3px;}
+.compact button.tool, .compact button.symbol, .compact menubutton.parameter > button {font-size:13px;padding:5px 3px;}
 .compact .brand {font-size:24px;}
 .compact spinbutton, .compact spinbutton button {padding:2px;}
 button.symbol.selected, button.tool.selected:hover {background:@selection@;border-color:@accent@;color:@accent@;}
@@ -61,13 +61,12 @@ button.danger:disabled {opacity:0.4;}
 .headline {font-size:21px;font-weight:800;color:@foreground@;}
 .section {color:@accent@;font-weight:700;font-size:16px;}
 .card, .metric, .rank {background:@inset@;border:1px solid @border@;border-radius:12px;padding:12px;}
-.training .card {padding:8px 12px;}
 .metric {background:@button@;}
 .rank {background:@selection@;border-color:alpha(@accent@,0.45);padding:16px;}
 .badge {color:@accent@;background:@selection@;border-radius:6px;padding:2px 5px;font:bold 10px Sans;}
 .future {font-size:14px;}
 button:disabled, spinbutton:disabled {opacity:0.63;}
-button:active, menubutton.selected button {color:@accent@;background:@selection@;}
+button:active, menubutton.selected > button {color:@accent@;background:@selection@;}
 button:focus-visible, entry:focus-within, spinbutton:focus-within, dropdown:focus-within button {outline:none;border-color:@accent@;}
 .space {background:@key@;color:@accent@;padding:0 42px 5px;border:2px solid @border@;border-bottom-width:5px;border-radius:12px;font:bold 34px monospace;}
 .countdown {font-size:64px;color:@accent@;}
@@ -77,6 +76,7 @@ button:focus-visible, entry:focus-within, spinbutton:focus-within, dropdown:focu
 .key.raised {color:@heat_raised@;background:alpha(@heat_raised@,0.14);border-color:@heat_raised@;}
 .key.high {color:@heat_high@;background:alpha(@heat_high@,0.14);border-color:@heat_high@;}
 tooltip, popover contents {background:@panel@;color:@foreground@;border:1px solid @border@;border-radius:10px;padding:8px;box-shadow:none;}
+popover arrow {background:@panel@;border-color:@border@;}
 tooltip label {color:@foreground@;text-shadow:none;}
 dropdown row {padding:7px;border-radius:7px;color:@foreground@;}
 dropdown row:hover {background:@selection@;color:@accent@;}

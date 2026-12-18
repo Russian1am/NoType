@@ -17,26 +17,26 @@ editor() {
  sleep .3
 }
 click() { xdotool mousemove --window "$d" "$1" "$2" click 1; sleep .2; }
-save() { click 200 410; sleep .25; }
+save() { click 200 483; sleep .25; }
 editor
-click 85 362
+click 85 435
 xdotool key ctrl+a type 'CustomA'
-click 275 492
+click 275 565
 xdotool key ctrl+a type '#253245'
 save
 grep -q CustomA "$cfg"
 editor
-click 152 360
+click 152 433
 xdotool key ctrl+a type 'CustomB'
 save
 grep -q CustomB "$cfg"
 editor
-click 140 307
+click 140 380
 xdotool key ctrl+a type 'Renamed'
 save
 grep -q Renamed "$cfg"
 editor
-click 260 357
+click 260 430
 save
 if grep -q Renamed "$cfg"; then exit 1; fi
 grep -q CustomA "$cfg"

@@ -6,6 +6,7 @@ use flow::{Drawer, Exam, Flow};
 mod history;
 mod options;
 mod palette;
+mod parameters;
 mod reset;
 mod toolbar;
 use palette::theme;

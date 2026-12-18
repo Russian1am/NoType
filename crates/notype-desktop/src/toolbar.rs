@@ -87,18 +87,10 @@ fn item(name: &str, mode: Option<Mode>, p: &Rc<Practice>) -> gtk::Button {
         b.set_label(name);
         if p.mode() == mode {
             b.add_css_class("selected");
-            if mode != Mode::Exam {
-                b.set_label(&format!("{name}  ▾"));
-                b.set_tooltip_text(Some("Mode settings"));
-            }
         }
         let weak = Rc::downgrade(p);
         b.connect_clicked(move |_| {
             if let Some(p) = weak.upgrade() {
-                if p.mode() == mode && mode != Mode::Exam {
-                    p.panel(Drawer::Mode);
-                    return;
-                }
                 p.close_panel();
                 if p.mode() != mode {
                     let mut c = p.config.borrow().clone();
@@ -120,15 +112,7 @@ fn item(name: &str, mode: Option<Mode>, p: &Rc<Practice>) -> gtk::Button {
     }
     b
 }
-pub fn deck(p: &Rc<Practice>) -> Panel {
-    let deck = Panel::new(Horizontal, 4);
-    deck.set_halign(gtk::Align::Center);
-    deck.add_css_class("deck");
-    let more = gtk::MenuButton::builder().label("More").build();
-    let pop = gtk::Popover::new();
-    let list = Panel::new(Vertical, 4);
-    pop.set_child(Some(&list));
-    more.set_popover(Some(&pop));
+pub(super) fn restore_focus(p: &Rc<Practice>, pop: &gtk::Popover) {
     let weak = Rc::downgrade(p);
     pop.connect_closed(move |_| {
         // GtkMenuButton restores its own focus after the closed signal.
@@ -141,6 +125,23 @@ pub fn deck(p: &Rc<Practice>) -> Panel {
             }
         });
     });
+}
+
+pub(super) fn strip() -> Panel {
+    let deck = Panel::new(Horizontal, 4);
+    deck.set_halign(gtk::Align::Center);
+    deck.add_css_class("deck");
+    deck
+}
+
+pub fn deck(p: &Rc<Practice>) -> Panel {
+    let deck = strip();
+    let more = gtk::MenuButton::builder().label("More").build();
+    let pop = gtk::Popover::new();
+    let list = Panel::new(Vertical, 4);
+    pop.set_child(Some(&list));
+    more.set_popover(Some(&pop));
+    restore_focus(p, &pop);
     let mut pairs = Vec::new();
     for (name, mode) in [
         ("Free Practice", Some(Mode::Practice)),
@@ -166,26 +167,14 @@ pub fn deck(p: &Rc<Practice>) -> Panel {
     deck.append(&more);
     let games = item("Games ▾", None, p);
     deck.append(&games);
-    // The scroller's page size is the available width even when the
-    // natural requisition of its children is larger than the window.
-    let scroller = p
-        .controls
-        .ancestor(gtk::ScrolledWindow::static_type())
-        .and_downcast::<gtk::ScrolledWindow>()
-        .unwrap();
-    let adjustment = scroller.hadjustment();
-    let weak = deck.downgrade();
     let widths: Vec<_> = pairs
         .iter()
         .map(|(main, _)| main.measure(Horizontal, -1).1 + 4)
         .collect();
     let fixed = games.measure(Horizontal, -1).1 + 84;
     let menu = more.measure(Horizontal, -1).1 + 4;
-    let resize = move |a: &gtk::Adjustment| {
-        if weak.upgrade().is_none() {
-            return;
-        }
-        let mut free = a.page_size() as i32 - fixed;
+    on_width(p, &deck, move |width| {
+        let mut free = width - fixed;
         let overflow = widths.iter().sum::<i32>() > free;
         if overflow {
             free -= menu;
@@ -203,14 +192,30 @@ pub fn deck(p: &Rc<Practice>) -> Panel {
         } else {
             more.remove_css_class("selected")
         }
-    };
-    resize(&adjustment);
-    let id = RefCell::new(Some(adjustment.connect_changed(resize)));
+    });
+    deck
+}
+
+// Both strips use the available width even if their children request more.
+pub(super) fn on_width(p: &Practice, deck: &Panel, resize: impl Fn(i32) + 'static) {
+    let scroller = p
+        .controls
+        .ancestor(gtk::ScrolledWindow::static_type())
+        .and_downcast::<gtk::ScrolledWindow>()
+        .unwrap();
+    let adjustment = scroller.hadjustment();
+    let width = Cell::new(adjustment.page_size() as i32);
+    resize(width.get());
+    let id = RefCell::new(Some(adjustment.connect_changed(move |a| {
+        let next = a.page_size() as i32;
+        if width.replace(next) != next {
+            resize(next);
+        }
+    })));
     let weak = adjustment.downgrade();
     deck.connect_destroy(move |_| {
         if let (Some(a), Some(id)) = (weak.upgrade(), id.take()) {
             a.disconnect(id);
         }
     });
-    deck
 }

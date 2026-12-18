@@ -17,14 +17,10 @@ pid=$!
 w=$(findwin NoType)
 xdotool windowfocus --sync "$w"
 sleep .35
-xdotool key F2
-sleep .4
-# F2 links to settings for the current training mode.
-click "$w" 180 238
-click "$w" 80 418
-click "$w" 80 454
-click "$w" 80 489
-click "$w" 180 725
+# Direct controls are in the second row, with the mode selector above.
+click "$w" 400 183
+click "$w" 493 183
+click "$w" 681 183
 grep '^mode = 14' "$cfg"
 grep '^half = true' "$cfg"
 grep '^capitals = true' "$cfg"
@@ -48,15 +44,28 @@ confirm_intent(){
     click "$w" 180 663
     bottom
 }
+# Use an actual Cyrillic keymap on the private X server when available.
+# This avoids xdotool remapping keycodes while GTK still handles the last key.
+type_confirmation(){
+    if command -v setxkbmap >/dev/null; then
+        setxkbmap ru
+        sleep .2
+    fi
+    xdotool type --delay 55 "$1"
+    sleep .35
+    if command -v setxkbmap >/dev/null; then
+        setxkbmap us
+    fi
+}
 confirm_intent
-xdotool type --delay 35 'Я подтверждаю сброс статистики '
+type_confirmation 'Я подтверждаю сброс статистики '
 click "$w" 160 665
 check_pos
 xdotool key Escape
 sleep .35
 check_pos
 confirm_intent
-xdotool type --delay 35 'Я подтверждаю сброс статистики'
+type_confirmation 'Я подтверждаю сброс статистики'
 click "$w" 160 665
 sleep .4
 [[ $(sqlite3 "$db" "SELECT count(*) FROM sessions") == 0 ]]
@@ -65,13 +74,16 @@ grep -q '^mode = 14' "$cfg"
 xdotool windowfocus "$w" type 'start'
 sleep .45
 check_pos
-# The active Weak Keys button opens only its own settings.
+# Switching modes replaces the lower row. Edit the word count in place.
 click "$w" 370 110
-click "$w" 370 110
-click "$w" 262 375
+click "$w" 798 183
+click "$w" 810 295
 xdotool key ctrl+a type 8
-click "$w" 80 616
-click "$w" 180 725
+click "$w" 790 345
+xdotool type 'xy'
+sleep .45
+[[ $(sqlite3 "$db" "SELECT json_extract(CAST(state AS TEXT),'$.metrics.pos') FROM resume") == 2 ]]
+click "$w" 520 183
 target(){
     xdotool type 'abc'
     sleep .45
@@ -94,6 +106,15 @@ sleep .35
 weak=$(target)
 [[ $(wc -w <<<"$weak") == 8 && "$weak" != *,* ]]
 grep -m1 '^keyboard =' "$cfg" | grep -q true
+# The exam strip switches between seconds and words without opening F2.
+click "$w" 275 110
+click "$w" 250 183
+click "$w" 430 183
+grep -q '^seconds = 30$' "$cfg"
+click "$w" 311 183
+click "$w" 520 183
+grep -q '^seconds = 0$' "$cfg"
+grep -m1 '^words =' "$cfg" | grep -q ' 50$'
 xdotool key alt+F4
 wait "$pid"
 echo 'Mode settings, Blind Mode, reset safeguards and independent word counts passed'
