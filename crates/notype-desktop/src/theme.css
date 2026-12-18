@@ -61,6 +61,7 @@ button.danger:disabled {opacity:0.4;}
 .headline {font-size:21px;font-weight:800;color:@foreground@;}
 .section {color:@accent@;font-weight:700;font-size:16px;}
 .card, .metric, .rank {background:@inset@;border:1px solid @border@;border-radius:12px;padding:12px;}
+.training .card {padding:8px 12px;}
 .metric {background:@button@;}
 .rank {background:@selection@;border-color:alpha(@accent@,0.45);padding:16px;}
 .badge {color:@accent@;background:@selection@;border-radius:6px;padding:2px 5px;font:bold 10px Sans;}

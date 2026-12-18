@@ -573,6 +573,7 @@ fn startup_rules(
     c: &mut Config,
     mut read: impl FnMut(&Config) -> Result<Option<db::Resume>>,
 ) -> Result<(Config, Option<db::Resume>)> {
+    c.select_mode(MODES[c.mode]);
     let unfinished = c.unfinished.take();
     let mut desired = c.clone();
     if let Some(rules) = unfinished {
@@ -588,14 +589,14 @@ fn startup_rules(
     }
     // A 0.4 checkpoint is playable once. Its mode ID remains historical.
     if desired.mode < Mode::Practice as usize {
-        desired.mode = match MODES[desired.mode] {
+        desired.select_mode(match MODES[desired.mode] {
             Mode::Benchmark => Mode::Exam,
             Mode::Drill | Mode::Review => Mode::Weak,
             _ => Mode::Practice,
-        } as usize;
+        });
     }
     if saved.is_none() && c.mode < Mode::Practice as usize {
-        c.set_rules(desired.rules());
+        *c = desired.clone();
         saved = read(c)?;
     }
     Ok((desired, saved))

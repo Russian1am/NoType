@@ -66,7 +66,7 @@ check_count 2
 start_exam
 xdotool type --delay 25 'zzzzzzzzzzzzzzzzzzz'
 check_count 3
-[[ $(sqlite3 "$db" "SELECT count(*) FROM run_details WHERE target IS NOT NULL AND json_extract(parameters,'$.visible')=1") == 2 ]]
+[[ $(sqlite3 "$db" "SELECT count(*) FROM run_details WHERE target GLOB '[A-Z]*.' AND json_extract(parameters,'$.punctuation')=1 AND json_extract(parameters,'$.visible') IS NULL") == 2 ]]
 stop_app
 sed -i 's/^seconds *= *0/seconds = 1/;s/^seconds=0/seconds = 1/' "$cfg"
 grep -Eq '^shape *= *3' "$cfg"

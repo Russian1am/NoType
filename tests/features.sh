@@ -19,10 +19,12 @@ xdotool windowfocus --sync "$w"
 sleep .35
 xdotool key F2
 sleep .4
-click "$w" 80 436
-click "$w" 80 476
-click "$w" 80 513
-click "$w" 180 728
+# F2 links to settings for the current training mode.
+click "$w" 180 238
+click "$w" 80 418
+click "$w" 80 454
+click "$w" 80 489
+click "$w" 180 725
 grep '^mode = 14' "$cfg"
 grep '^half = true' "$cfg"
 grep '^capitals = true' "$cfg"
@@ -63,6 +65,35 @@ grep -q '^mode = 14' "$cfg"
 xdotool windowfocus "$w" type 'start'
 sleep .45
 check_pos
+# The active Weak Keys button opens only its own settings.
+click "$w" 370 110
+click "$w" 370 110
+click "$w" 262 375
+xdotool key ctrl+a type 8
+click "$w" 80 616
+click "$w" 180 725
+target(){
+    xdotool type 'abc'
+    sleep .45
+    sqlite3 "$db" "SELECT json_extract(CAST(state AS TEXT),'$.target') FROM resume"
+}
+weak=$(target)
+[[ $(wc -w <<<"$weak") == 8 && "$weak" != *,* ]]
+# The previous Free Practice punctuation and unlimited buffer survive.
+click "$w" 180 110
+free=$(target)
+[[ $(wc -w <<<"$free") == 60 && "$free" == *,* ]]
+click "$w" 370 110
 xdotool key alt+F4
 wait "$pid"
-echo 'Generation, Blind Mode, reset safeguards and new practice passed'
+./run.sh &
+pid=$!
+w=$(findwin NoType)
+xdotool windowfocus --sync "$w"
+sleep .35
+weak=$(target)
+[[ $(wc -w <<<"$weak") == 8 && "$weak" != *,* ]]
+grep -m1 '^keyboard =' "$cfg" | grep -q true
+xdotool key alt+F4
+wait "$pid"
+echo 'Mode settings, Blind Mode, reset safeguards and independent word counts passed'

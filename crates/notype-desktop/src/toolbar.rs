@@ -87,17 +87,25 @@ fn item(name: &str, mode: Option<Mode>, p: &Rc<Practice>) -> gtk::Button {
         b.set_label(name);
         if p.mode() == mode {
             b.add_css_class("selected");
+            if mode != Mode::Exam {
+                b.set_label(&format!("{name}  ▾"));
+                b.set_tooltip_text(Some("Mode settings"));
+            }
         }
         let weak = Rc::downgrade(p);
         b.connect_clicked(move |_| {
             if let Some(p) = weak.upgrade() {
+                if p.mode() == mode && mode != Mode::Exam {
+                    p.panel(Drawer::Mode);
+                    return;
+                }
                 p.close_panel();
                 if p.mode() != mode {
                     let mut c = p.config.borrow().clone();
                     if c.mode == mode as usize {
                         p.advance();
                     } else {
-                        c.mode = mode as usize;
+                        c.select_mode(mode);
                         p.update(c);
                     }
                 }

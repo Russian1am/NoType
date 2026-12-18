@@ -72,6 +72,13 @@ pub fn create(c: &Config, m: Model, sel: &mut Selector) -> Result<Session> {
         text.push(' ');
         text.push_str(&punctuate(c, sel.block(&m, now(), words)));
     }
+    if mode == Mode::Exam && !c.timed() && !text.ends_with('.') {
+        // Even a one-word exam includes a punctuation mark.
+        if text.ends_with(',') {
+            text.pop();
+        }
+        text.push('.');
+    }
     if text.trim().is_empty() {
         return Err("No available text".into());
     }

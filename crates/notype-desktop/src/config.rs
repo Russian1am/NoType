@@ -60,6 +60,27 @@ pub struct Rules {
     #[serde(default)]
     pub full: FullText,
 }
+// The active mode uses the original top-level fields, so old settings and
+// checkpoints keep working. Only inactive modes need a separate snapshot.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct TrainingSettings {
+    ru: bool,
+    punctuation: bool,
+    capitals: bool,
+    keyboard: bool,
+    half: bool,
+    visible: u8,
+    pixels: u8,
+    vocabulary: usize,
+    words: usize,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct ExamSettings {
+    words: usize,
+    vocabulary: usize,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -91,6 +112,9 @@ pub struct Config {
     pub active: Option<usize>,
     pub display: DisplayOptions,
     pub unfinished: Option<Rules>,
+    pub practice: Option<TrainingSettings>,
+    pub weak: Option<TrainingSettings>,
+    pub exam: Option<ExamSettings>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -121,6 +145,9 @@ impl Default for Config {
             profiles: Vec::new(),
             active: None,
             unfinished: None,
+            practice: None,
+            weak: None,
+            exam: None,
         }
     }
 }
@@ -207,6 +234,63 @@ impl Config {
     pub fn t<'a>(&self, ru: &'a str, en: &'a str) -> &'a str {
         if self.english { en } else { ru }
     }
+    pub fn select_mode(&mut self, mode: Mode) {
+        // Seed both training modes from a pre-split config before enforcing
+        // exam rules. Later switches replace only the outgoing snapshot.
+        let current = TrainingSettings {
+            ru: self.ru,
+            punctuation: self.punctuation,
+            capitals: self.capitals,
+            keyboard: self.keyboard,
+            half: self.display.half,
+            visible: self.display.visible,
+            pixels: self.display.pixels,
+            vocabulary: self.vocabulary,
+            words: self.words,
+        };
+        if self.mode == Mode::Practice as usize || self.practice.is_none() {
+            self.practice = Some(current);
+        }
+        if self.mode == Mode::Weak as usize || self.weak.is_none() {
+            self.weak = Some(current);
+        }
+        if self.mode == Mode::Exam as usize || self.exam.is_none() {
+            self.exam = Some(ExamSettings {
+                words: self.words,
+                vocabulary: self.vocabulary,
+            });
+        }
+        self.mode = mode as usize;
+        let training = match mode {
+            Mode::Practice => self.practice.take(),
+            Mode::Weak => self.weak.take(),
+            Mode::Exam => {
+                let exam = self.exam.take().unwrap();
+                self.words = exam.words.clamp(1, 300);
+                self.vocabulary = exam.vocabulary.clamp(200, 25000);
+                // Keep the current layout. An exam always uses ordinary
+                // visible text with capitals and punctuation, without hints.
+                self.punctuation = true;
+                self.capitals = true;
+                self.keyboard = false;
+                self.display.half = false;
+                None
+            }
+            _ => None,
+        };
+        if let Some(t) = training {
+            self.ru = t.ru;
+            self.punctuation = t.punctuation;
+            self.capitals = t.capitals;
+            self.keyboard = t.keyboard;
+            self.display.half = t.half;
+            self.display.visible = t.visible.clamp(1, 100);
+            self.display.pixels = t.pixels.clamp(3, 12);
+            self.vocabulary = t.vocabulary.clamp(200, 25000);
+            self.words = t.words.clamp(1, 300);
+        }
+    }
+
     pub fn timed(&self) -> bool {
         self.seconds > 0 && matches!(notype_core::MODES[self.mode], Mode::Adaptive | Mode::Exam)
     }
@@ -307,4 +391,49 @@ punctuation = true
     let loaded: Config = toml::from_str(&toml::to_string(&next).unwrap()).unwrap();
     assert_eq!(loaded.rules(), next.rules());
     assert_eq!(loaded.display, next.display);
+}
+
+#[test]
+fn mode_settings_survive_switches_and_restarts() {
+    let mut c = Config {
+        words: 13,
+        ..Config::default()
+    };
+    c.select_mode(Mode::Practice);
+    c.ru = false;
+    c.keyboard = true;
+    c.display.half = true;
+    c.display.visible = 8;
+    c.vocabulary = 500;
+    c.select_mode(Mode::Weak);
+    assert!(c.ru && !c.keyboard && !c.display.half);
+    c.words = 42;
+    c.capitals = true;
+    c.select_mode(Mode::Exam);
+    assert!(c.ru && c.capitals && c.punctuation);
+    assert_eq!(c.words, 13);
+    c.words = 16;
+    c = toml::from_str(&toml::to_string(&c).unwrap()).unwrap();
+    c.select_mode(Mode::Exam);
+    c.select_mode(Mode::Practice);
+    assert!(!c.ru && c.keyboard && c.display.half && !c.punctuation && !c.capitals);
+    assert_eq!((c.display.visible, c.vocabulary), (8, 500));
+    c.select_mode(Mode::Exam);
+    assert!(!c.ru && !c.keyboard && !c.display.half && c.punctuation && c.capitals);
+    assert_eq!(c.words, 16);
+    c.select_mode(Mode::Weak);
+    assert!(c.ru && c.capitals && !c.punctuation);
+    assert_eq!((c.words, c.vocabulary), (42, 12000));
+}
+
+#[test]
+fn legacy_exam_preferences_seed_training_before_exam_defaults() {
+    let mut c: Config =
+        toml::from_str("mode=15\nru=false\nkeyboard=true\n[display]\nhalf=true").unwrap();
+    c.select_mode(Mode::Exam);
+    assert!(c.punctuation && c.capitals && !c.keyboard && !c.display.half);
+    for mode in [Mode::Weak, Mode::Practice] {
+        c.select_mode(mode);
+        assert!(!c.ru && !c.punctuation && !c.capitals && c.keyboard && c.display.half);
+    }
 }
