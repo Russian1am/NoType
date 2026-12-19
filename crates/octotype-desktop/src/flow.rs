@@ -163,7 +163,14 @@ impl Practice {
         }
         let generation = self.generation.get();
         let weak = Rc::downgrade(self);
-        glib::timeout_add_local(Duration::from_millis(50), move || {
+        // Ordinary practice displays whole seconds and has no deadline.
+        // Elapsed time still comes from the monotonic session clock.
+        let interval = if matches!(self.mode(), Mode::Practice | Mode::Weak) {
+            250
+        } else {
+            50
+        };
+        glib::timeout_add_local(Duration::from_millis(interval), move || {
             let Some(p) = weak.upgrade() else {
                 return glib::ControlFlow::Break;
             };
@@ -185,6 +192,10 @@ impl Practice {
                 }
                 p.sync_gate();
                 return glib::ControlFlow::Continue;
+            }
+            if !p.available() && p.mode() != Mode::Exam && !p.timed() {
+                p.clock.set(false);
+                return glib::ControlFlow::Break;
             }
             let mut state = p.area.imp().session.borrow_mut();
             let s = state.as_mut().unwrap();

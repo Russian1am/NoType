@@ -1,0 +1,3 @@
+Practice 0s 776 bytes
+Practice 600s 11260 bytes
+Practice 3600s 63681 bytes

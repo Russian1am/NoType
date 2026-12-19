@@ -31,7 +31,17 @@ pub fn attach(p: &Rc<Practice>) {
             };
             let mut m = frame.borrow_mut();
             let now = clock.frame_time();
-            let dt = ((now - m.last) as f64 / 1e6).clamp(0., 0.08);
+            // Keep the idle typing loop and waves alive at ~12 fps. Never
+            // throttle an active race, the chase or the defeat transition.
+            let waiting = p.race.borrow().as_ref().is_some_and(|r| r.waiting())
+                || p.game
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|g| g.state == State::Idle);
+            if waiting && m.last != 0 && now - m.last < 80_000 {
+                return glib::ControlFlow::Continue;
+            }
+            let dt = ((now - m.last) as f64 / 1e6).clamp(0., 0.1);
             m.last = now;
             let animate = sea.settings().is_gtk_enable_animations() && p.config.borrow().smooth;
             if let Some(r) = p.race.borrow().as_ref() {

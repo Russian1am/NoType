@@ -15,12 +15,12 @@ impl Sample {
         self.errors as f64 / self.n.max(1) as f64
     }
 }
-pub(super) fn save(tx: &Connection, b: &Batch) -> Result<()> {
+pub(super) fn aggregate(b: &Batch) -> Option<HashMap<u32, Sample>> {
     if !matches!(
         b.mode,
         Mode::Practice | Mode::Weak | Mode::Exam | Mode::Rhythm | Mode::Race
     ) {
-        return Ok(());
+        return None;
     }
     let mut totals = HashMap::<u32, Sample>::new();
     for e in &b.events {
@@ -40,10 +40,16 @@ pub(super) fn save(tx: &Connection, b: &Batch) -> Result<()> {
             s.us += u64::from(intervals.iter().sum::<u32>()) / intervals.len() as u64;
         }
     }
-    let mut write=tx.prepare_cached("INSERT INTO transitions VALUES(?,?,?,?,?)
+    Some(totals)
+}
+
+pub(super) fn save(tx: &Connection, b: &Batch, totals: HashMap<u32, Sample>) -> Result<()> {
+    if !totals.is_empty() {
+        let mut write=tx.prepare_cached("INSERT INTO transitions VALUES(?,?,?,?,?)
         ON CONFLICT(profile,gram) DO UPDATE SET n=n+excluded.n, errors=errors+excluded.errors, us=us+excluded.us")?;
-    for (gram, s) in totals {
-        write.execute(params![b.profile, gram, s.n, s.errors, s.us])?;
+        for (gram, s) in totals {
+            write.execute(params![b.profile, gram, s.n, s.errors, s.us])?;
+        }
     }
     // Bound longer sequences and amortize pruning. Single keys and pairs
     // already have a fixed alphabet. Keep the most frequent long sequences.
@@ -102,9 +108,12 @@ pub fn report(db: &Connection, p: u8) -> Result<Report> {
         );
     }
     let mut q = db.prepare(
-        "SELECT gram,n,errors,us FROM transitions WHERE profile=? AND (gram<256 OR n>=5)",
+        "SELECT gram,n,errors,us FROM transitions WHERE profile=? AND (gram<256 OR n>=5) ORDER BY gram",
     )?;
     let mut rows = q.query([p])?;
+    // The (profile,gram) primary key gives us all single-key observations
+    // before any multi-key sequence. Keep only the six leaders per group.
+    let mut scores = [[0.; 6]; 2];
     let mut base = Sample::default();
     while let Some(r) = rows.next()? {
         let gram: u32 = r.get(0)?;
@@ -117,26 +126,56 @@ pub fn report(db: &Connection, p: u8) -> Result<Report> {
             out.times.insert(gram, s);
             base.n += s.n;
             base.us += s.us;
-        } else {
-            out.worst[usize::from(gram > 65535)].push((gram, s));
-        }
-    }
-    if base.n >= 20 {
-        out.baseline = base.ms();
-    }
-    for list in &mut out.worst {
-        if out.baseline == 0. {
-            list.clear();
-            continue;
-        }
-        let score = |&(id, s): &(u32, Sample)| {
-            let len = (id.ilog2() / 8 + 1) as f64;
+            if base.n >= 20 {
+                out.baseline = base.ms();
+            }
+        } else if out.baseline > 0. {
+            let group = usize::from(gram > 65535);
+            let len = (gram.ilog2() / 8 + 1) as f64;
             let risk = 1. - (1. - s.rate()).powf(1. / len);
-            ((s.ms() / out.baseline - 1.).max(0.) + 3. * risk) * s.n as f64 / (s.n + 8) as f64
-        };
-        list.retain(|item| score(item) > 0.);
-        list.sort_by(|a, b| score(b).total_cmp(&score(a)));
-        list.truncate(6);
+            let score =
+                ((s.ms() / out.baseline - 1.).max(0.) + 3. * risk) * s.n as f64 / (s.n + 8) as f64;
+            let top = &mut scores[group];
+            if score > top[5] {
+                // Insert after ties to preserve the stable order by gram.
+                let at = top.partition_point(|&other| other >= score);
+                top.copy_within(at..5, at + 1);
+                top[at] = score;
+                let list = &mut out.worst[group];
+                list.truncate(5);
+                list.insert(at, (gram, s));
+            }
+        }
     }
     Ok(out)
+}
+
+#[test]
+fn report_ranks_six_per_group_with_stable_ties_and_a_minimum_baseline() {
+    let cx = open(Path::new(":memory:"), false).unwrap();
+    cx.execute_batch(
+        "INSERT INTO profiles VALUES(0);
+        INSERT INTO transitions VALUES(0,97,19,0,1900000);",
+    )
+    .unwrap();
+    for prefix in [256, 65536] {
+        for i in (0..100).rev() {
+            cx.execute(
+                "INSERT INTO transitions VALUES(0,?,10,0,?)",
+                params![prefix + i, 1_000_000 + (i % 9) * 5000],
+            )
+            .unwrap();
+        }
+    }
+    assert!(report(&cx, 0).unwrap().worst.iter().all(Vec::is_empty));
+    cx.execute("INSERT INTO transitions VALUES(0,98,1,0,100000)", [])
+        .unwrap();
+    let result = report(&cx, 0).unwrap();
+    assert_eq!(result.baseline, 100.);
+    for (group, prefix) in result.worst.iter().zip([256, 65536]) {
+        assert_eq!(
+            group.iter().map(|(g, _)| g - prefix).collect::<Vec<_>>(),
+            [8, 17, 26, 35, 44, 53]
+        );
+    }
 }

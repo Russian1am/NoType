@@ -161,7 +161,7 @@ impl Batch {
                 .then(|| Details::capture(s, mode != Mode::Free)),
             progress: (!finish
                 && !matches!(mode, Mode::Free | Mode::Exam | Mode::Rhythm | Mode::Race))
-            .then(|| s.checkpoint()),
+            .then(|| s.checkpoint_with_speed(mode != Mode::Practice)),
         }
     }
 }
@@ -173,6 +173,12 @@ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Resul
         .map(serde_json::to_vec)
         .transpose()
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+    let diagnostics = diagnostics::aggregate(b);
+    let details = b
+        .details
+        .as_ref()
+        .map(|d| d.encode().map(|json| (&d.target, json)))
+        .transpose()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let p = b.profile;
     let id = if let Some(i) = *current {
@@ -210,11 +216,13 @@ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Resul
         bins.as_flattened(),
         id,
     ])?;
-    {
+    if let Some(totals) = diagnostics {
+        diagnostics::save(&tx, b, totals)?;
+    }
+    if b.keep_raw && !b.events.is_empty() {
         let mut stmt =
             tx.prepare_cached("INSERT INTO keystroke_events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
-        diagnostics::save(&tx, b)?;
-        for e in b.events.iter().filter(|_| b.keep_raw) {
+        for e in &b.events {
             let k = e.key;
             stmt.execute(params![
                 id,
@@ -233,6 +241,8 @@ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Resul
                 e.iki
             ])?;
         }
+    }
+    if !b.skills.is_empty() {
         let mut stmt =
             tx.prepare_cached("INSERT OR REPLACE INTO skill_states VALUES(?,?,?,?,?,?,?,?)")?;
         for (g, s) in &b.skills {
@@ -249,8 +259,9 @@ pub fn write(db: &mut Connection, current: &mut Option<i64>, b: &Batch) -> Resul
     if let Some(c) = &b.coach {
         rhythm::save(&tx, p, c)?;
     }
-    if let Some(details) = &b.details {
-        details.insert(&tx, id)?;
+    if let Some((target, [mistakes, parameters, speed])) = details {
+        tx.prepare_cached("INSERT INTO run_details VALUES(?,?,?,?,?)")?
+            .execute(params![id, target, mistakes, parameters, speed])?;
     }
     if b.finish {
         let transfer = b.done && b.mode == Mode::Transfer;

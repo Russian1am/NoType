@@ -78,6 +78,9 @@ impl Race {
             attempts: 0,
         }
     }
+    pub fn waiting(&self) -> bool {
+        self.attempts == 0 && self.winner.is_none()
+    }
     pub fn length(&self) -> usize {
         self.deadlines.len()
     }

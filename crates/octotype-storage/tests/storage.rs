@@ -565,3 +565,51 @@ fn rhythm_trial_survives_restart_and_recalibration_keeps_history() {
     drop(db);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn practice_checkpoint_omits_unused_chart_but_keeps_progress() {
+    let mut s = Session::new("ёжик", true, Default::default());
+    s.input(
+        Key {
+            ch: Some('ё'),
+            us: 10,
+            ..Default::default()
+        },
+        1,
+    );
+    s.speed = vec![42.3; 3600];
+    let practice = Batch::take(&mut s, Mode::Practice, 1, false)
+        .progress
+        .unwrap();
+    let weak = Batch::take(&mut s, Mode::Weak, 1, false).progress.unwrap();
+    assert!(practice.valid() && weak.valid());
+    assert!(serde_json::to_vec(&practice).unwrap().len() < 1000);
+    let restored = Session::restore(weak, true, Default::default(), true);
+    assert_eq!(restored.speed.len(), 3600);
+    let mut resumed = Session::restore(practice, true, Default::default(), true);
+    assert_eq!(resumed.cursor(), 1);
+    assert_eq!(resumed.typed, ['ё']);
+    assert_eq!(resumed.m, s.m);
+    resumed.disable_speed_chart();
+    for (i, ch) in "жик".chars().enumerate() {
+        resumed.input(
+            Key {
+                ch: Some(ch),
+                physical: i as u32,
+                us: 2_000_000 * i as u64,
+                ..Default::default()
+            },
+            1,
+        );
+    }
+    assert!(resumed.complete() && resumed.speed.is_empty());
+}
+
+#[test]
+fn old_checkpoint_can_keep_a_longer_rhythm_history_than_current_text() {
+    let mut value =
+        serde_json::to_value(Session::new("word", false, Default::default()).checkpoint()).unwrap();
+    value["rhythm"]["n"] = serde_json::json!(92);
+    let progress: octotype_core::typing::Progress = serde_json::from_value(value).unwrap();
+    assert!(progress.valid());
+}

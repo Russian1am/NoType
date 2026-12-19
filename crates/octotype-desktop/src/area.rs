@@ -25,6 +25,8 @@ struct Geometry {
     // Maximum bottom up to each row and its exclusive character end.
     rows: Vec<(f32, usize)>,
     layers: [Option<gtk::gsk::RenderNode>; 5],
+    // At most seven visible lines, plus a clipped line at either edge.
+    numbers: Vec<(usize, pango::Layout, i32, i32)>,
 }
 impl Geometry {
     fn new(obj: &TypingArea, session: &Session, width: i32, font: &str) -> Self {
@@ -162,6 +164,7 @@ impl Geometry {
             offsets,
             rows,
             layers: Default::default(),
+            numbers: Vec::new(),
         }
     }
 
@@ -476,11 +479,9 @@ mod imp {
                     &tint,
                     &Rect::new(left, cur.y() + y, block as f32, cur.height()),
                 );
-                let number = obj.create_pango_layout(None);
-                number.set_font_description(Some(&pango::FontDescription::from_string(
-                    "Monospace 13",
-                )));
                 let first = g.rows.partition_point(|(bottom, _)| bottom + y < top);
+                g.numbers
+                    .retain(|(row, ..)| *row >= first && *row < first + 10);
                 for (idx, (_, end)) in g.rows.iter().enumerate().skip(first) {
                     let b = g.boxes[end - 1];
                     if b.y() + y + b.height() < top {
@@ -489,15 +490,27 @@ mod imp {
                     if b.y() + y > top + viewport {
                         break;
                     }
-                    number.set_text(&(idx + 1).to_string());
-                    let (nw, nh) = number.pixel_size();
+                    let slot = g
+                        .numbers
+                        .iter()
+                        .position(|(row, ..)| *row == idx)
+                        .unwrap_or_else(|| {
+                            let label = obj.create_pango_layout(Some(&(idx + 1).to_string()));
+                            label.set_font_description(Some(&pango::FontDescription::from_string(
+                                "Monospace 13",
+                            )));
+                            let (w, h) = label.pixel_size();
+                            g.numbers.push((idx, label, w, h));
+                            g.numbers.len() - 1
+                        });
+                    let (_, ref number, nw, nh) = g.numbers[slot];
                     snap.save();
                     snap.translate(&Point::new(
                         x - 18. - nw as f32,
                         y + b.y() + (b.height() - nh as f32) / 2.,
                     ));
                     snap.append_layout(
-                        &number,
+                        number,
                         if cur.y() == b.y() {
                             &palette[3]
                         } else {
@@ -679,7 +692,7 @@ impl TypingArea {
                     let Some(area) = weak.upgrade() else {
                         return glib::ControlFlow::Break;
                     };
-                    if area.has_focus() {
+                    if area.has_focus() && !area.imp().blocked.get() {
                         let state = area.imp();
                         state.hidden.set(!state.hidden.get());
                         area.queue_draw();

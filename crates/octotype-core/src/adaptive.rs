@@ -8,6 +8,49 @@ impl Default for Weights {
         Self([0.28, 0.17, 0.14, 0.11, 0.10, 0.10, 0.10, 0.12])
     }
 }
+// A block borrows one immutable model at a fixed time. Reuse the expensive
+// per-gram terms across candidates, but always recompute novelty and overlap.
+// A collision replaces one entry. No scores survive an update or a profile swap.
+#[derive(Clone, Copy, Default)]
+struct Rating {
+    gram: u32,
+    deficit: f32,
+    review: f32,
+    explore: f32,
+    risk: f32,
+    jitter: f32,
+}
+struct Ratings<'a> {
+    model: &'a Model,
+    now: i64,
+    slots: Vec<Rating>,
+}
+impl<'a> Ratings<'a> {
+    const BITS: u32 = 11;
+    fn new(model: &'a Model, now: i64) -> Self {
+        Self {
+            model,
+            now,
+            slots: Vec::new(),
+        }
+    }
+    fn get(&mut self, gram: u32) -> Rating {
+        let index = (gram.wrapping_mul(0x9e3779b9) >> (32 - Self::BITS)) as usize;
+        let slot = &mut self.slots[index];
+        if slot.gram != gram || gram == 0 {
+            let skill = self.model.skills().get(&gram).copied().unwrap_or_default();
+            *slot = Rating {
+                gram,
+                deficit: skill.deficit(),
+                review: 1. - skill.retention(self.now),
+                explore: 1. - skill.confidence(),
+                risk: skill.risk(),
+                jitter: skill.var.sqrt(),
+            };
+        }
+        *slot
+    }
+}
 pub struct Selector {
     pub corpus: Corpus,
     pub weights: Weights,
@@ -38,6 +81,9 @@ impl Selector {
         (self.seed >> 32) as usize
     }
     fn focus(&self, model: &Model) -> Option<u32> {
+        if matches!(self.mode, Mode::Exam | Mode::Race | Mode::Rhythm) {
+            return None;
+        }
         if self.mode == Mode::Drill {
             model.weakest(3, 4).or_else(|| model.weakest(2, 1))
         } else {
@@ -46,10 +92,10 @@ impl Selector {
     }
 
     pub fn pick(&mut self, model: &Model, now: i64) -> Option<&str> {
-        self.pick_focused(model, now, self.focus(model))
+        self.pick_focused(&mut Ratings::new(model, now), self.focus(model))
     }
 
-    fn pick_focused(&mut self, model: &Model, now: i64, focus: Option<u32>) -> Option<&str> {
+    fn pick_focused(&mut self, ratings: &mut Ratings<'_>, focus: Option<u32>) -> Option<&str> {
         let size = self.corpus.size().min(self.limit).max(1);
         if matches!(self.mode, Mode::Exam | Mode::Rhythm | Mode::Race)
             || (self.mode == Mode::Weak && focus.is_none())
@@ -66,6 +112,10 @@ impl Selector {
             }
             self.recent.push_back((i, 0));
             return Some(self.corpus.word(i)?.text);
+        }
+        let cold = ratings.model.skills().is_empty();
+        if !cold && ratings.slots.is_empty() {
+            ratings.slots.resize(1 << Ratings::BITS, Rating::default());
         }
         let start = self.random() % size;
         let mut top = [(f32::NEG_INFINITY, 0, 0); 4];
@@ -91,15 +141,26 @@ impl Selector {
             }
             let (mut deficit, mut review, mut explore, mut risk, mut n, mut hit, mut jitter) =
                 (0., 0., 0., 0., 0., false, 0.);
-            for g in grams(w.ids) {
-                let s = model.skills().get(&g).copied().unwrap_or_default();
-                deficit += s.deficit();
-                review += 1. - s.retention(now);
-                explore += 1. - s.confidence();
-                risk += s.risk();
-                jitter += s.var.sqrt();
-                n += 1.;
-                hit |= Some(g) == focus;
+            if cold {
+                // All grams have the same default prior. Keep the sum (rather
+                // than cancelling n) to preserve f32 scoring and tie breaks.
+                let len = w.ids.len();
+                n = (len + len.saturating_sub(1) + len.saturating_sub(2)) as f32;
+                let prior = crate::learner::Skill::default();
+                deficit = prior.deficit() * n;
+                risk = prior.risk() * n;
+                explore = n;
+            } else {
+                for g in grams(w.ids) {
+                    let r = ratings.get(g);
+                    deficit += r.deficit;
+                    review += r.review;
+                    explore += r.explore;
+                    risk += r.risk;
+                    jitter += r.jitter;
+                    n += 1.;
+                    hit |= Some(g) == focus;
+                }
             }
             let distance = self.recent.iter().rev().position(|&(j, _)| i == j);
             let novelty = 1. - distance.map_or(0., |d| 1. / (d + 1) as f32);
@@ -160,7 +221,12 @@ impl Selector {
             return String::new();
         }
         // The model cannot change during a block. Only seed and recent words advance.
-        let focus = self.focus(m);
+        let mut ratings = Ratings::new(m, now);
+        let focus = if self.mode == Mode::Weak {
+            None
+        } else {
+            self.focus(m)
+        };
         let mut weak = Vec::new();
         if self.mode == Mode::Weak {
             for (&gram, &skill) in m.skills() {
@@ -183,7 +249,7 @@ impl Selector {
             } else {
                 focus
             };
-            if let Some(w) = self.pick_focused(m, now, focus) {
+            if let Some(w) = self.pick_focused(&mut ratings, focus) {
                 if !s.is_empty() {
                     s.push(' ')
                 }
@@ -214,4 +280,41 @@ fn ordinary_words_do_not_skip_weak_targets() {
         [Some(1), Some(2), Some(3), None, Some(4), Some(1)]
     );
     assert!(weak_rotation(&[]).take(6).all(|g| g.is_none()));
+}
+
+#[test]
+fn cached_terms_recompute_on_collision_and_new_block() {
+    let mut m = Model::default();
+    for gram in 1..=10_000 {
+        m.observe(gram, gram % 5 != 0, gram as f32 / 10., 100);
+    }
+    for now in [100, 1_000_000] {
+        let mut cache = Ratings::new(&m, now);
+        cache.slots.resize(1 << Ratings::BITS, Rating::default());
+        for gram in (0..=10_000).chain((0..=10_000).rev()) {
+            let r = cache.get(gram);
+            let s = m.skills().get(&gram).copied().unwrap_or_default();
+            assert_eq!(r.deficit, s.deficit());
+            assert_eq!(r.review, 1. - s.retention(now));
+            assert_eq!(r.explore, 1. - s.confidence());
+            assert_eq!(r.risk, s.risk());
+            assert_eq!(r.jitter, s.var.sqrt());
+        }
+    }
+}
+
+#[test]
+fn cold_prior_preserves_the_original_scores_and_order() {
+    // An unused context key forces the per-gram path without changing any score.
+    let mut warm = Model::default();
+    warm.observe(crate::learner::CONTEXT, false, 0., 1);
+    for ru in [true, false] {
+        let mut a = Selector::new(Corpus::builtin(ru), 44);
+        let mut b = Selector::new(Corpus::builtin(ru), 44);
+        assert_eq!(
+            a.block(&Model::default(), 100, 100),
+            b.block(&warm, 100, 100)
+        );
+        assert_eq!(a.seed, b.seed);
+    }
 }

@@ -83,6 +83,9 @@ pub fn create(c: &Config, m: Model, sel: &mut Selector) -> Result<Session> {
         return Err("No available text".into());
     }
     let mut s = Session::new(&text, c.ru, m);
+    if mode == Mode::Practice {
+        s.disable_speed_chart();
+    }
     s.strict = matches!(mode, Mode::Rhythm | Mode::Race);
     Ok(s)
 }

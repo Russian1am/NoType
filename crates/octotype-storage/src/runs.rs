@@ -1,5 +1,5 @@
 use octotype_core::typing::Session;
-use rusqlite::{Connection, Result, params};
+use rusqlite::{Connection, Result};
 
 #[derive(Default, serde::Serialize, serde::Deserialize, Debug)]
 #[serde(default)]
@@ -38,22 +38,16 @@ impl Details {
             speed: s.speed.clone(),
         }
     }
-    pub(super) fn insert(&self, tx: &Connection, id: i64) -> Result<()> {
+    pub(super) fn encode(&self) -> Result<[String; 3]> {
         fn json(value: &impl serde::Serialize) -> Result<String> {
             serde_json::to_string(value)
                 .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))
         }
-        tx.execute(
-            "INSERT INTO run_details VALUES(?,?,?,?,?)",
-            params![
-                id,
-                self.target,
-                json(&self.mistakes)?,
-                json(&self.parameters)?,
-                json(&self.speed)?
-            ],
-        )?;
-        Ok(())
+        Ok([
+            json(&self.mistakes)?,
+            json(&self.parameters)?,
+            json(&self.speed)?,
+        ])
     }
 }
 pub struct Run {

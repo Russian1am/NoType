@@ -90,21 +90,40 @@ struct Rhythm {
     error: f32,
 }
 impl Rhythm {
-    fn accept(&mut self, ms: f32, m: &mut Metrics) -> bool {
+    fn accept(&mut self, ms: f32, m: &mut Metrics, ordered: &mut Option<[f32; 31]>) -> bool {
         let v = ms.ln();
         let n = self.n.min(31);
-        let mut a = self.samples;
+        let sorted = ordered.get_or_insert_with(|| {
+            let mut a = self.samples;
+            a[..n].sort_unstable_by(f32::total_cmp);
+            a
+        });
         if n >= 9 {
-            a[..n].sort_unstable_by(f32::total_cmp);
-            let med = a[n / 2];
-            for x in &mut a[..n] {
-                *x = (*x - med).abs()
-            }
-            a[..n].sort_unstable_by(f32::total_cmp);
-            if (v - med).abs() > 4. * 1.4826 * a[n / 2].max(0.08) {
+            let med = sorted[n / 2];
+            let diff = (v - med).abs();
+            const SCALE: f32 = 4. * 1.4826;
+            // diff > SCALE * upper_median(deviations) iff more than half
+            // the scaled deviations are strictly below diff. Keep f32 ties.
+            if diff > SCALE * 0.08
+                && sorted[..n]
+                    .iter()
+                    .filter(|&&sample| diff > SCALE * (sample - med).abs())
+                    .count()
+                    > n / 2
+            {
                 return false;
             }
         }
+        let mut used = n;
+        if n == sorted.len() {
+            let old = self.samples[self.n % sorted.len()];
+            let pos = sorted.partition_point(|x| *x < old);
+            sorted.copy_within(pos + 1..n, pos);
+            used -= 1;
+        }
+        let pos = sorted[..used].partition_point(|x| *x < v);
+        sorted.copy_within(pos..used, pos + 1);
+        sorted[pos] = v;
         self.samples[self.n % 31] = v;
         self.n += 1;
         let n = self.n.min(31);
@@ -151,6 +170,9 @@ impl Progress {
             && m.correct as usize
                 == m.retired_correct as usize + self.matched.iter().filter(|x| **x).count()
             && self.reserve.len() < 65536
+            // Legacy saves can reset attempts while retaining the rhythm window.
+            && self.rhythm.n < usize::MAX / 2
+            && self.speed.len() <= 3600
             && self.last_us < u64::MAX / 2
             && m.elapsed < u64::MAX / 2
     }
@@ -189,6 +211,7 @@ pub struct Session {
     pub m: Metrics,
     pub events: Vec<Event>,
     pub speed: Vec<f64>,
+    record_speed: bool,
     last_sample: u64,
     pub model: Model,
     pub ru: bool,
@@ -201,6 +224,8 @@ pub struct Session {
     pub expired: bool,
     last: Option<u64>,
     rhythm: Rhythm,
+    // Derived from the ring on first use, never copied into checkpoints.
+    ordered: Option<[f32; 31]>,
     clean: bool,
 }
 impl Session {
@@ -214,6 +239,7 @@ impl Session {
             target,
             m: Metrics::default(),
             speed: Vec::new(),
+            record_speed: true,
             last_sample: 0,
             events: Vec::with_capacity(256),
             model,
@@ -227,10 +253,20 @@ impl Session {
             expired: false,
             last: None,
             rhythm: Rhythm::default(),
+            ordered: None,
             clean: false,
         }
     }
+    pub fn disable_speed_chart(&mut self) {
+        self.record_speed = false;
+        self.speed = Vec::new();
+    }
     pub fn checkpoint(&self) -> Progress {
+        self.checkpoint_with_speed(true)
+    }
+    /// Continuous practice never produces a history chart. Its checkpoint
+    /// should stay proportional to the active buffer, even after hours.
+    pub fn checkpoint_with_speed(&self, include_speed: bool) -> Progress {
         Progress {
             target: self.target.iter().collect(),
             matched: self
@@ -244,7 +280,11 @@ impl Session {
             reserve: String::new(),
             seed: 0,
             last_us: 0,
-            speed: self.speed.clone(),
+            speed: if include_speed {
+                self.speed.clone()
+            } else {
+                Vec::new()
+            },
         }
     }
     pub fn restore(progress: Progress, ru: bool, model: Model, train: bool) -> Self {
@@ -409,7 +449,7 @@ impl Session {
             if ok && self.clean && !e.interruption && e.iki > 0 {
                 m.bins[(e.iki / 80000).min(7) as usize] += 1;
                 let dt = e.iki as f32 / 1000.;
-                if self.rhythm.accept(dt, m) {
+                if self.rhythm.accept(dt, m, &mut self.ordered) {
                     ms = dt
                 }
             }
@@ -436,7 +476,7 @@ impl Session {
         m.pos += 1;
         // One sample per active second, bounded even in very long sessions.
         let second = m.elapsed / 1_000_000;
-        if second > self.last_sample && self.speed.len() < 3600 {
+        if self.record_speed && second > self.last_sample && self.speed.len() < 3600 {
             self.last_sample = second;
             self.speed.push(m.net());
         }
@@ -502,4 +542,48 @@ mod tests {
         assert_eq!(s.m.elapsed, 210_000);
         assert_eq!(s.events[6].sample.gram, 0x6f6b);
     }
+}
+
+#[test]
+fn rolling_filter_matches_two_sorts_after_wrap_and_restore() {
+    let mut rhythm = Rhythm::default();
+    let mut sorted = None;
+    let mut metrics = Metrics::default();
+    let mut seed = 123u32;
+    let mut rejected = 0;
+    for i in 0..12000 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let ms = match i % 10 {
+            0 => 2450.,
+            1..=4 => 160.,
+            _ => 60. + (seed % 300) as f32,
+        };
+        let mut a = rhythm.samples;
+        let n = rhythm.n.min(31);
+        let expected = if n < 9 {
+            true
+        } else {
+            a[..n].sort_unstable_by(f32::total_cmp);
+            let median = a[n / 2];
+            for v in &mut a[..n] {
+                *v = (*v - median).abs();
+            }
+            a[..n].sort_unstable_by(f32::total_cmp);
+            (f32::ln(ms) - median).abs() <= 4. * 1.4826 * a[n / 2].max(0.08)
+        };
+        if i % 127 == 0 {
+            sorted = None;
+        }
+        assert_eq!(
+            rhythm.accept(ms, &mut metrics, &mut sorted),
+            expected,
+            "sample {i}"
+        );
+        rejected += usize::from(!expected);
+        let mut ring = rhythm.samples;
+        let n = rhythm.n.min(31);
+        ring[..n].sort_unstable_by(f32::total_cmp);
+        assert_eq!(sorted.unwrap()[..n], ring[..n]);
+    }
+    assert!(rejected > 1000 && rhythm.n > 5000);
 }
