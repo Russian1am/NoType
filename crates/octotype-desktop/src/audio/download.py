@@ -1,0 +1,191 @@
+"""Private, resumable store. Package URLs, lengths and hashes ship in the binary."""
+import hashlib
+import http.client
+import json
+import os
+import platform
+import shutil
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+
+class Interrupted(Exception):
+    pass
+
+
+def verify(path, spec):
+    if not path.is_file() or path.is_symlink() or path.stat().st_size != spec[1]:
+        return False
+    digest = hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda: f.read(131072), b''):
+            digest.update(chunk)
+    return digest.hexdigest() == spec[2]
+
+
+def packages(manifest, language):
+    version = 'cp%d%d' % sys.version_info[:2]
+    machine = platform.machine()
+    wheels = {k: v for k, v in manifest['wheels'].items()
+              if f'-{version}-{version}-' in k and k.endswith(f'_{machine}.whl')}
+    if len(wheels) != 2 or sys.implementation.name != 'cpython':
+        raise ValueError('Audio requires CPython 3.10–3.13 on Linux x86_64 or aarch64')
+    if language == 'en':
+        wheels['dizione.zip'] = manifest['wheels']['dizione.zip']
+    return wheels
+
+
+class Transfer:
+    def __init__(self, emit, stop):
+        self.emit, self.stop = emit, stop
+        self.last = self.start = time.monotonic()
+        self.network = self.base = self.total = 0
+
+    def check(self):
+        if self.stop.is_set():
+            raise Interrupted()
+
+    def status(self, state, offset=0):
+        self.last = time.monotonic()
+        self.emit('download', state=state, done=self.base + offset, total=self.total,
+                  rate=int(self.network / max(.1, self.last - self.start)))
+
+    def fetch(self, path, spec):
+        url, size, _ = spec
+        path.parent.mkdir(parents=True, exist_ok=True)
+        delay = 1
+        if path.exists() and path.stat().st_size >= size and not verify(path, spec):
+            path.unlink()
+            self.status('File changed · restarting this file')
+        while True:
+            self.check()
+            offset = path.stat().st_size if path.exists() else 0
+            if offset == size:
+                self.status('Verifying', offset)
+                if not verify(path, spec):
+                    path.unlink()
+                    raise ValueError('Checksum mismatch · retry download')
+                self.base += size
+                return
+            headers = {'Accept-Encoding': 'identity'}
+            if offset:
+                headers['Range'] = f'bytes={offset}-'
+            try:
+                request = urllib.request.Request(url, headers=headers)
+                with urllib.request.urlopen(request, timeout=10) as response:
+                    if response.status == 206:
+                        if response.headers.get('Content-Range') != f'bytes {offset}-{size-1}/{size}':
+                            raise ValueError('Server returned an invalid byte range')
+                    elif response.status == 200:
+                        if offset:
+                            self.status('Server cannot resume · restarting this file')
+                        offset = 0
+                    else:
+                        raise ValueError(f'Unexpected HTTP {response.status}')
+                    length = response.headers.get('Content-Length')
+                    if length and int(length) != size - offset:
+                        raise ValueError('Remote file changed · update OctoType')
+                    self.check()
+                    with path.open('ab' if offset else 'wb') as out:
+                        while offset < size:
+                            self.check()
+                            data = response.read1(min(65536, size-offset))
+                            if not data:
+                                raise ConnectionError('Incomplete file')
+                            out.write(data)
+                            self.network += len(data)
+                            offset += len(data)
+                            if self.network and time.monotonic() - self.last > .12:
+                                self.status('Downloading', offset)
+                        out.flush()
+                        os.fsync(out.fileno())
+                continue
+            except urllib.error.HTTPError as error:
+                if error.code == 416 and offset:
+                    path.unlink()
+                    self.status('Range refused · restarting this file')
+                    continue
+                if error.code not in (408, 429, 500, 502, 503, 504):
+                    raise
+            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException):
+                pass
+            self.status('Waiting for connection', path.stat().st_size if path.exists() else 0)
+            if self.stop.wait(delay):
+                raise Interrupted()
+            delay = min(60, delay * 2)
+
+
+class Store:
+    def __init__(self, root, manifest, language):
+        self.language = language
+        self.root = root
+        self.live = root / language
+        self.partial = root / (language + '.partial')
+        self.specs = manifest.get(language)
+        self.wheels = packages(manifest, language)
+
+    def state(self):
+        if self.live.is_dir():
+            return 'Installed'
+        if self.partial.is_dir():
+            return 'Paused'
+        return 'Not installed'
+
+    def remove(self, partial_only=False):
+        for path in ([self.partial] if partial_only else [self.live, self.partial]):
+            if path.exists():
+                shutil.rmtree(path)
+
+    def install(self, emit, stop, probe):
+        if not self.specs:
+            raise ValueError('Missing verified voice manifest')
+        t = Transfer(emit, stop)
+        files = {**self.wheels, **self.specs}
+        t.total = sum(spec[1] for spec in files.values())
+        t.status('Preparing')
+        self.partial.mkdir(parents=True, exist_ok=True)
+        missing = sum(max(0, spec[1] - ((self.partial / k).stat().st_size
+                      if (self.partial / k).is_file() else 0)) for k, spec in files.items())
+        if shutil.disk_usage(self.partial).free < missing + 160 * 1024**2:
+            raise OSError('Not enough disk space · free at least 225 MB')
+        for k, spec in files.items():
+            t.fetch(self.partial / k, spec)
+        t.check()
+        t.status('Installing')
+        self.unpack(self.partial, stop)
+        t.check()
+        probe(self.partial)
+        t.check()
+        self.partial.rename(self.live)
+
+    def unpack(self, folder, stop):
+        libs = folder / 'lib'
+        if libs.exists():
+            shutil.rmtree(libs)
+        for k in self.wheels:
+            with zipfile.ZipFile(folder / k) as z:
+                for name in z.namelist():
+                    if stop.is_set():
+                        raise Interrupted()
+                    if name.endswith('/') or '..' in Path(name).parts or name.startswith('/'):
+                        continue
+                    if k == 'dizione.zip':
+                        if '/src/dizione/' not in name:
+                            continue
+                        rel = name.split('/src/', 1)[1]
+                    else:
+                        rel = name
+                    out = libs / rel
+                    out.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(name) as src, out.open('wb') as dest:
+                        shutil.copyfileobj(src, dest)
+
+    def validate(self):
+        for name, spec in {**self.specs, **self.wheels}.items():
+            if not verify(self.live / name, spec):
+                raise ValueError('Damaged installation · remove and download again')

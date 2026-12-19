@@ -1,0 +1,136 @@
+{
+  "en": {
+    "config.json": [
+      "https://raw.githubusercontent.com/edison-manrique/fast-tiny-tts/8617db333ea6716b54ef9b2daa0ac51991e6776b/models/tiny-voca/config.json",
+      2129,
+      "27bcbf322fc428581f0e959be1c141dd7751c61f4fed5eded326e779b215f69c"
+    ],
+    "onnx/model.onnx": [
+      "https://raw.githubusercontent.com/edison-manrique/fast-tiny-tts/8617db333ea6716b54ef9b2daa0ac51991e6776b/models/tiny-voca/onnx/model.onnx",
+      21386372,
+      "fe6d918791a15b82e37465981d7f27a070e46b46635e5a3482fc8dff87a1ae46"
+    ],
+    "phonemizer/align.json": [
+      "https://raw.githubusercontent.com/edison-manrique/fast-tiny-tts/8617db333ea6716b54ef9b2daa0ac51991e6776b/models/tiny-voca/phonemizer/align.json",
+      29729,
+      "864763dbd558a864950266b2c30627f1cad203e75062ee842ee63c653e823b75"
+    ],
+    "phonemizer/g2p.json": [
+      "https://raw.githubusercontent.com/edison-manrique/fast-tiny-tts/8617db333ea6716b54ef9b2daa0ac51991e6776b/models/tiny-voca/phonemizer/g2p.json",
+      834,
+      "c518fd839ea0109c0b2b4f778c17506bf0d7653557b8b8c97a4c8dd9883d4432"
+    ],
+    "phonemizer/g2p.npz": [
+      "https://raw.githubusercontent.com/edison-manrique/fast-tiny-tts/8617db333ea6716b54ef9b2daa0ac51991e6776b/models/tiny-voca/phonemizer/g2p.npz",
+      1840104,
+      "eb3fd519ff00e72d850928d2fccb968adc36134bca2f3bda09de7e794c2ed01b"
+    ],
+    "phonemizer/homographs.json": [
+      "https://raw.githubusercontent.com/edison-manrique/fast-tiny-tts/8617db333ea6716b54ef9b2daa0ac51991e6776b/models/tiny-voca/phonemizer/homographs.json",
+      51956,
+      "9c3a96fcdf79fa27d1b3686dc6a507c37e4f754966928608ee9ddb617ba39192"
+    ],
+    "phonemizer/lexicon.json": [
+      "https://raw.githubusercontent.com/edison-manrique/fast-tiny-tts/8617db333ea6716b54ef9b2daa0ac51991e6776b/models/tiny-voca/phonemizer/lexicon.json",
+      245,
+      "4d67c1f94b86405a5b8766fb13b8cd92a1371204767dd709582a337e8e0ab334"
+    ],
+    "phonemizer/lexicon.tsv": [
+      "https://raw.githubusercontent.com/edison-manrique/fast-tiny-tts/8617db333ea6716b54ef9b2daa0ac51991e6776b/models/tiny-voca/phonemizer/lexicon.tsv",
+      3454357,
+      "3fc930345c6b3cabc533981c4b212fa309eec83913fcdbd42919338270d64b06"
+    ],
+    "phonemizer/sources.json": [
+      "https://raw.githubusercontent.com/edison-manrique/fast-tiny-tts/8617db333ea6716b54ef9b2daa0ac51991e6776b/models/tiny-voca/phonemizer/sources.json",
+      213,
+      "f4c54924d30a5bc0bc1e3d7b058adb924484b3fab8541bc8d8bcecfb028fdbad"
+    ]
+  },
+  "wheels": {
+    "dizione.zip": [
+      "https://codeload.github.com/n4ze3m/dizione/zip/8cd889e4de7be6bd1dd2e6891344a0729fa14dd4",
+      135578,
+      "f7773c30fef90ed3c2f1daa973868b2b26ab4efd82c08340d0e1815a98fca09a"
+    ],
+    "numpy-2.2.6-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/eb/17/96a3acd228cec142fcb8723bd3cc39c2a474f7dcf0a5d16731980bcafa95/numpy-2.2.6-cp310-cp310-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+      14297320,
+      "efd28d4e9cd7d7a8d39074a4d44c63eda73401580c5c76acda2ce969e0a38e83"
+    ],
+    "numpy-2.2.6-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/b4/63/3de6a34ad7ad6646ac7d2f55ebc6ad439dbbf9c4370017c50cf403fb19b5/numpy-2.2.6-cp310-cp310-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      16801050,
+      "fc7b73d02efb0e18c000e9ad8b83480dfcd5dfd11065997ed4c6747470ae8915"
+    ],
+    "numpy-2.2.6-cp311-cp311-manylinux_2_17_aarch64.manylinux2014_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/52/b8/7f0554d49b565d0171eab6e99001846882000883998e7b7d9f0d98b1f934/numpy-2.2.6-cp311-cp311-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+      14312005,
+      "b64d8d4d17135e00c8e346e0a738deb17e754230d7e0810ac5012750bbd85a5a"
+    ],
+    "numpy-2.2.6-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/b3/dd/2238b898e51bd6d389b7389ffb20d7f4c10066d80351187ec8e303a5a475/numpy-2.2.6-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      16821570,
+      "ba10f8411898fc418a521833e014a77d3ca01c15b0c6cdcce6a0d2897e6dbbdf"
+    ],
+    "numpy-2.2.6-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/f8/35/8c80729f1ff76b3921d5c9487c7ac3de9b2a103b1cd05e905b3090513510/numpy-2.2.6-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+      14018462,
+      "f2618db89be1b4e05f7a1a847a9c1c0abd63e63a1607d892dd54668dd92faf87"
+    ],
+    "numpy-2.2.6-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/8c/3d/1e1db36cfd41f895d266b103df00ca5b3cbe965184df824dec5c08c6b803/numpy-2.2.6-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      16527618,
+      "fd83c01228a688733f1ded5201c678f0c53ecc1006ffbc404db9f7a899ac6249"
+    ],
+    "numpy-2.2.6-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/85/c5/e19c8f99d83fd377ec8c7e0cf627a8049746da54afc24ef0a0cb73d5dfb5/numpy-2.2.6-cp313-cp313-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+      14010719,
+      "f92729c95468a2f4f15e9bb94c432a9229d0d50de67304399627a943201baa2f"
+    ],
+    "numpy-2.2.6-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/19/49/4df9123aafa7b539317bf6d342cb6d227e49f7a35b99c287a6109b13dd93/numpy-2.2.6-cp313-cp313-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+      16526072,
+      "1bc23a79bfabc5d056d106f9befb8d50c31ced2fbc70eedb8155aec74a45798f"
+    ],
+    "onnxruntime-1.23.2-cp310-cp310-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/2e/4d/a382452b17cf70a2313153c520ea4c96ab670c996cb3a95cc5d5ac7bfdac/onnxruntime-1.23.2-cp310-cp310-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+      15219883,
+      "8f7d1fe034090a1e371b7f3ca9d3ccae2fabae8c1d8844fb7371d1ea38e8e8d2"
+    ],
+    "onnxruntime-1.23.2-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/fb/56/179bf90679984c85b417664c26aae4f427cba7514bd2d65c43b181b7b08b/onnxruntime-1.23.2-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      17370357,
+      "4ca88747e708e5c67337b0f65eed4b7d0dd70d22ac332038c9fc4635760018f7"
+    ],
+    "onnxruntime-1.23.2-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/3f/d8/506eed9af03d86f8db4880a4c47cd0dffee973ef7e4f4cff9f1d4bcf7d22/onnxruntime-1.23.2-cp311-cp311-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+      15220095,
+      "bbfd2fca76c855317568c1b36a885ddea2272c13cb0e395002c402f2360429a6"
+    ],
+    "onnxruntime-1.23.2-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/e9/80/113381ba832d5e777accedc6cb41d10f9eca82321ae31ebb6bcede530cea/onnxruntime-1.23.2-cp311-cp311-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      17372080,
+      "da44b99206e77734c5819aa2142c69e64f3b46edc3bd314f6a45a932defc0b3e"
+    ],
+    "onnxruntime-1.23.2-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/3c/35/4e40f2fba272a6698d62be2cd21ddc3675edfc1a4b9ddefcc4648f115315/onnxruntime-1.23.2-cp312-cp312-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+      15226915,
+      "76ff670550dc23e58ea9bc53b5149b99a44e63b34b524f7b8547469aaa0dcb8c"
+    ],
+    "onnxruntime-1.23.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/ef/88/9cc25d2bafe6bc0d4d3c1db3ade98196d5b355c0b273e6a5dc09c5d5d0d5/onnxruntime-1.23.2-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      17382649,
+      "0f9b4ae77f8e3c9bee50c27bc1beede83f786fe1d52e99ac85aa8d65a01e9b77"
+    ],
+    "onnxruntime-1.23.2-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/1c/a1/428ee29c6eaf09a6f6be56f836213f104618fb35ac6cc586ff0f477263eb/onnxruntime-1.23.2-cp313-cp313-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+      15226898,
+      "45d127d6e1e9b99d1ebeae9bcd8f98617a812f53f46699eafeb976275744826b"
+    ],
+    "onnxruntime-1.23.2-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/f2/2b/b57c8a2466a3126dbe0a792f56ad7290949b02f47b86216cd47d857e4b77/onnxruntime-1.23.2-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      17382518,
+      "8bace4e0d46480fbeeb7bbe1ffe1f080e6663a42d1086ff95c1551f2d39e7872"
+    ]
+  }
+}

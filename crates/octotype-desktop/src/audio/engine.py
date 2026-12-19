@@ -1,0 +1,362 @@
+"""One local voice per worker. No network operations during inference."""
+import ctypes as ct
+import json
+import os
+import sys
+import time
+import threading
+from pathlib import Path
+
+if "Store" not in globals():
+    from download import Interrupted, Store
+import queue
+from concurrent.futures import ThreadPoolExecutor
+
+
+class English:
+    def __init__(self, path):
+        global np
+        sys.path.insert(0, str(path / 'lib'))
+        os.environ['DIZIONE_DATA'] = str(path / 'phonemizer')
+        import numpy as np
+        import dizione
+        import onnxruntime as ort
+        self.frontend = dizione.phonemize
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 2
+        options.inter_op_num_threads = 1
+        options.enable_cpu_mem_arena = False
+        options.add_session_config_entry('session.intra_op.allow_spinning', '0')
+        self.session = ort.InferenceSession(str(path / 'onnx/model.onnx'),
+            sess_options=options, providers=['CPUExecutionProvider'])
+        self.say('Ready', 0, 100)
+
+    def say(self, text, voice, speed):
+        phones = self.frontend(text.strip() + '.')
+        inputs = dict(tokens=np.array([phones.ids], np.int64),
+                      stress=np.array([phones.stress], np.int64),
+                      voice=np.array([voice], np.int64), speed=np.array([speed/100], np.float32),
+                      pitch_shift=np.zeros(1, np.float32), pitch_range=np.ones(1, np.float32))
+        samples = self.session.run(['audio'], inputs)[0].ravel()
+        if not (500 < len(samples) <= 768000) or not np.isfinite(samples).all():
+            raise ValueError('Invalid audio from voice')
+        peak = np.max(np.abs(samples))
+        if peak < 0.0001:
+            raise ValueError('Silent recording')
+        return (samples * min(32767, 32000/peak)).astype(np.int16)
+
+
+VOICES = {'en': English}
+
+
+class Spec(ct.Structure):
+    _fields_ = [('freq',ct.c_int), ('format',ct.c_uint16), ('channels',ct.c_uint8),
+                ('silence',ct.c_uint8), ('samples',ct.c_uint16), ('padding',ct.c_uint16),
+                ('size',ct.c_uint32), ('callback',ct.c_void_p), ('userdata',ct.c_void_p)]
+
+
+class Player:
+    """Small queued SDL buffers allow live gain without regenerating speech."""
+    def __init__(self):
+        self.dev = 0
+        self.gain = self.volume = 1.
+        self.clip = None
+        self.paused = False
+        self.level = 0.
+
+    def open(self):
+        if self.dev:
+            return
+        self.sdl = s = ct.CDLL('libSDL2-2.0.so.0')
+        s.SDL_GetError.restype = ct.c_char_p
+        s.SDL_QueueAudio.argtypes = [ct.c_uint32, ct.c_void_p, ct.c_uint32]
+        spec = Spec(24000, 0x8010, 1, 0, 512)
+        if s.SDL_InitSubSystem(16) == 0:
+            self.dev = s.SDL_OpenAudioDevice(None, 0, ct.byref(spec), None, 0)
+        if not self.dev:
+            raise OSError('Audio output unavailable · ' + s.SDL_GetError().decode(errors='replace'))
+
+    def stop(self):
+        if self.dev:
+            self.sdl.SDL_ClearQueuedAudio(self.dev)
+        self.clip = None
+        self.level = 0.
+
+    def play(self, pcm, ratio):
+        self.open()
+        self.stop()
+        # A reviewed recording keeps its original voice. The rate control
+        # can still change its playback speed without re-running inference.
+        if ratio != 1:
+            pcm = np.interp(np.arange(0, len(pcm), ratio), np.arange(len(pcm)), pcm).astype(np.int16)
+        self.clip = pcm
+        self.pos = 0
+        self.sdl.SDL_PauseAudioDevice(self.dev, int(self.paused))
+        self.pump()
+
+    def pump(self):
+        if self.clip is None or self.paused:
+            return
+        if self.sdl.SDL_GetAudioDeviceStatus(self.dev) == 0:
+            self.close()
+            raise OSError('Audio device disconnected')
+        queued = self.sdl.SDL_GetQueuedAudioSize(self.dev)
+        if self.pos >= len(self.clip) and not queued:
+            self.stop()
+            return
+        while queued < 1920 and self.pos < len(self.clip):
+            x = self.clip[self.pos:self.pos+480].astype(np.float32)
+            x *= np.linspace(self.gain, self.volume, len(x), dtype=np.float32) / 32768
+            self.gain = self.volume
+            self.level = min(1., float(np.sqrt(np.mean(x*x))) * 6.)
+            # Smooth soft knee above -2 dB. Full-scale output remains bounded.
+            hot = np.abs(x) > .8
+            x[hot] = np.sign(x[hot]) * (.8 + .199 * np.tanh((np.abs(x[hot])-.8)/.199))
+            data = (x*32767).astype('<i2')
+            if self.sdl.SDL_QueueAudio(self.dev, data.ctypes.data, data.nbytes):
+                self.close()
+                raise OSError('Could not queue audio')
+            queued += data.nbytes
+            self.pos += len(data)
+
+    def close(self):
+        self.stop()
+        if self.dev:
+            self.sdl.SDL_CloseAudioDevice(self.dev)
+            self.dev = 0
+            self.sdl.SDL_QuitSubSystem(16)
+
+
+class Pipeline:
+    """Only this event loop mutates buffers. One outstanding synthesis at most."""
+    def __init__(self, emit, executor):
+        self.emit, self.executor = emit, executor
+        self.voice = None
+        self.player = Player()
+        self.future = None
+        self.serial = 0
+        self.reset()
+
+    def reset(self):
+        self.player.stop()
+        self.serial += 1
+        self.round = 0
+        self.version = 0
+        self.current = None
+        self.plan = []
+        self.ready = {}
+        self.errors = {}
+        self.review = False
+        self.started = False
+        self.failed = False
+        self.last = 0.
+
+    def configure(self, msg):
+        new = msg['round'] != self.round
+        if new:
+            if msg.get('review'):
+                self.player.stop()
+                self.ready.clear()
+                self.current = None
+                self.review = True
+                self.serial += 1
+                self.started = False
+            else:
+                self.reset()
+            self.round = msg['round']
+        if 'completed' in msg:
+            done = msg['completed']
+            if done != self.current:
+                raise ValueError('Out of order fragment')
+            self.player.stop()
+            if msg['mistake']:
+                if not self.review:
+                    self.errors[done] = self.ready[done]
+            else:
+                self.errors.pop(done, None)
+            self.ready.pop(done, None)
+            self.current = None
+        if self.version != msg['version']:
+            self.version = msg['version']
+            self.serial += 1
+            self.ready = {i:x for i,x in self.ready.items() if i == self.current}
+        self.speaker, self.speed = msg['voice'], msg['speed']
+        self.plan = msg['plan'][:3]
+        if len({i for i,_ in self.plan}) != len(self.plan):
+            raise ValueError('Duplicate fragment')
+        ids = {i for i,_ in self.plan}
+        if self.current is not None and (not self.plan or self.current != self.plan[0][0]):
+            raise ValueError('Current fragment must be completed first')
+        self.ready = {i:x for i,x in self.ready.items() if i in ids}
+        self.failed = False
+        if not self.plan:
+            self.emit('finished', count=len(self.errors), cache=self.memory())
+        self.tick()
+
+    def memory(self):
+        return sum(x[0].nbytes for group in (self.ready, self.errors) for x in group.values())
+
+    def play(self, index, replay=False):
+        cached = self.errors if self.review else self.ready
+        pcm, speed, speaker = cached[index]
+        self.player.play(pcm, self.speed / speed if self.review else 1.)
+        self.current = index
+        self.started = True
+        self.emit('playing', index=index, round=self.round, replay=replay,
+                  cache=self.memory(), speaker=speaker, rate=speed)
+
+    def tick(self):
+        if self.future and self.future.done():
+            result, self.future = self.future, None
+            if self.request == self.serial and any(i == self.index for i,_ in self.plan):
+                pcm = result.result()
+                self.ready[self.index] = (pcm, self.speed, self.speaker)
+                self.emit('generated', index=self.index, round=self.round, version=self.version,
+                          ms=int((time.monotonic()-self.begin)*1000), cache=self.memory())
+        if self.failed or not self.plan:
+            return
+        self.player.pump()
+        if self.current is None:
+            preload = 1 if self.started or self.review else 2
+            if self.review or all(i in self.ready for i,_ in self.plan[:preload]):
+                self.play(self.plan[0][0])
+        if not self.future and not self.review:
+            for i, text in self.plan[:3 if self.started else 2]:
+                if i not in self.ready:
+                    self.index, self.request = i, self.serial
+                    self.begin = time.monotonic()
+                    self.future = self.executor.submit(self.voice.say, text, self.speaker, self.speed)
+                    self.emit('generating', index=i, round=self.round, version=self.version)
+                    break
+        now = time.monotonic()
+        if now-self.last > .035 and (self.player.clip is not None or self.last):
+            active = self.player.clip is not None and not self.player.paused
+            self.emit('level', level=self.player.level if active else 0., active=active, round=self.round)
+            self.last = now if active else 0.
+
+
+def serve(root, manifest, language):
+    events = queue.Queue()
+    def read():
+        try:
+            for line in sys.stdin:
+                events.put(json.loads(line))
+        finally:
+            events.put({'cmd':'quit'})
+
+    def emit(event, **values):
+        print(json.dumps(dict(event=event, **values)), flush=True)
+
+    def progress(event, **values):
+        events.put(dict(cmd='status', **values))
+
+    root.mkdir(exist_ok=True, parents=True, mode=0o700)
+    store = Store(root, manifest, language)
+    factory = VOICES[language]
+    stop = threading.Event()
+    pool = ThreadPoolExecutor(max_workers=1)
+    pipe = Pipeline(emit, pool)
+    threading.Thread(target=read, daemon=True).start()
+    job = None
+    action = None
+    last_use = time.monotonic()
+    idle_seconds = 300
+
+    def load(install):
+        started = time.monotonic()
+        if install:
+            # Warm-up runs against the staging folder before publication.
+            voices = []
+            store.install(progress, stop, lambda path: voices.append(factory(path)))
+            voice = voices.pop()
+            sys.path.insert(0, str(store.live / 'lib'))
+            os.environ['DIZIONE_DATA'] = str(store.live / 'phonemizer')
+        else:
+            store.validate()
+            voice = factory(store.live)
+        return voice, int((time.monotonic()-started)*1000)
+
+    events.put({'cmd':'init'})
+    while True:
+        try:
+            if job and job.done() and events.empty():
+                done, job = job, None
+                if not action:
+                    pipe.voice, latency = done.result()
+                    last_use = time.monotonic()
+                    emit('ready', ms=latency)
+            if action and not job and not pipe.future:
+                op, action = action, None
+                if op == 'delete' or op == 'cancel' and not store.live.is_dir():
+                    pipe.reset()
+                    pipe.player.close()
+                    pipe.voice = None
+                    store.remove(op == 'cancel')
+                emit('state', state=store.state())
+                if op == 'delete' or store.live.is_dir() and not pipe.voice:
+                    break
+            try:
+                busy = pipe.plan and not pipe.failed or pipe.future
+                if not busy and not job and pipe.voice and time.monotonic()-last_use >= idle_seconds:
+                    emit('unloaded')
+                    break
+                msg = events.get(timeout=.009 if busy else (.08 if job else 1.))
+            except queue.Empty:
+                pipe.tick()
+                continue
+            cmd = msg['cmd']
+            last_use = time.monotonic()
+            if cmd == 'quit':
+                break
+            if cmd == 'status':
+                if not action:
+                    emit('download', **msg)
+            elif cmd in ('init', 'download') and not job:
+                if pipe.voice:
+                    emit('ready', ms=0)
+                elif store.live.is_dir() or cmd == 'download':
+                    stop.clear()
+                    emit('state', state='Loading' if store.live.is_dir() else 'Preparing')
+                    job = pool.submit(load, not store.live.is_dir())
+                else:
+                    emit('state', state=store.state())
+            elif cmd in ('pause','delete','cancel'):
+                action = cmd
+                stop.set()
+                pipe.reset()
+            elif cmd == 'reset':
+                pipe.reset()
+                pipe.player.close()
+            elif cmd == 'plan':
+                pipe.configure(msg)
+            elif cmd == 'replay' and pipe.current is not None:
+                pipe.play(pipe.current, True)
+            elif cmd == 'volume':
+                pipe.player.volume = msg['value']/100
+            elif cmd == 'focus':
+                p = pipe.player
+                p.paused = not msg['value']
+                if p.dev:
+                    p.sdl.SDL_PauseAudioDevice(p.dev, int(p.paused))
+            pipe.tick()
+        except Interrupted:
+            emit('state', state=store.state())
+        except Exception as error:
+            if action and not job:
+                action = None
+            pipe.failed = True
+            pipe.player.stop()
+            emit('error', text=str(error)[:200], installed=store.live.is_dir())
+    stop.set()
+    pipe.player.close()
+    pool.shutdown(wait=False, cancel_futures=True)
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    os.environ['OPENBLAS_NUM_THREADS'] = '1'
+    os.environ['OMP_NUM_THREADS'] = '1'
+    try:
+        serve(Path(sys.argv[1]), json.loads(sys.argv[2]), sys.argv[3])
+    except Exception as error:
+        print(json.dumps(dict(event='error', text=str(error)[:200])), flush=True)
