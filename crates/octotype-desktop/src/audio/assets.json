@@ -136,6 +136,26 @@
       "https://files.pythonhosted.org/packages/75/61/614fef11ee99d5693d709f5f0044d388a786fea7b255390c6e1e3e5a8a0f/tiny_voca_ru-0.2.3-py3-none-any.whl",
       2141980,
       "d4ccb9bee32ef77a90bcc87ccbb8ea1feb827349b48623545d496216163349c2"
+    ],
+    "numpy-2.4.6-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/d5/91/64288395ee1799bd2e0b04a305dce9666da90c961e1f3fe982a05ee1c036/numpy-2.4.6-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+      15685197,
+      "40fdc1ae7125e518ea98e53e69a4ebc27e1fd50510c47b7ea130cf21e5e1d42b"
+    ],
+    "numpy-2.4.6-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/f3/eb/ebffaa97dc55502df69584a8f0dcf07f69a3e0b3e2323670a2722db9aa39/numpy-2.4.6-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      16638245,
+      "a2c306dea656c12c68f51f4cea133cbe78ca7435eb28c735eac1d3ebe73be6e8"
+    ],
+    "onnxruntime-1.24.4-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl": [
+      "https://files.pythonhosted.org/packages/61/88/1746c0e7959961475b84c776d35601a21d445f463c93b1433a409ec3e188/onnxruntime-1.24.4-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+      15175936,
+      "e2b7969e72d8cb53ffc88ab6d49dd5e75c1c663bda7be7eb0ece192f127343d1"
+    ],
+    "onnxruntime-1.24.4-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": [
+      "https://files.pythonhosted.org/packages/5f/ba/4699cde04a52cece66cbebc85bd8335a0d3b9ad485abc9a2e15946a1349d/onnxruntime-1.24.4-cp314-cp314-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+      17246432,
+      "14ed1f197fab812b695a5eaddb536c635e58a2fbbe50a517c78f082cc6ce9177"
     ]
   },
   "ru": {
@@ -153,6 +173,18 @@
       "https://huggingface.co/vlapky/tiny-voca-ru/resolve/main/onnx/omograph.onnx",
       10517401,
       "420bb1c83a5c3b5de01692fc7f73be333c6ffb181c30fe32b42294ebaa205b7d"
+    ]
+  },
+  "python": {
+    "x86_64": [
+      "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      36875876,
+      "c2ff2e97422f5d3896a16e0317fd212ba977bbf2688d93a6f7a03d817506bd30"
+    ],
+    "aarch64": [
+      "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.14.10%2B20261110-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      30856932,
+      "38fd50f07170adc29d481913d1c30b17ecb538fbe290315fe1f83d84fdd5b694"
     ]
   }
 }

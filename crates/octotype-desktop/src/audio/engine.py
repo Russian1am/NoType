@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 if "Store" not in globals():
-    from download import Interrupted, Store
+    from download import Interrupted, Store, PythonInstall, select_store
 import queue
 from concurrent.futures import ThreadPoolExecutor
 
@@ -310,7 +310,8 @@ def serve(root, manifest, language):
         events.put(dict(cmd='status', **values))
 
     root.mkdir(exist_ok=True, parents=True, mode=0o700)
-    store = Store(root, manifest, language)
+    store = select_store(root, manifest, language)
+    bootstrap = isinstance(store, PythonInstall)
     factory = VOICES[language]
 
     def state():
@@ -318,7 +319,8 @@ def serve(root, manifest, language):
         total = sum(v[1] for v in files.values())
         saved = sum(min((store.partial / k).stat().st_size, spec[1])
                     for k, spec in files.items() if (store.partial / k).is_file())
-        emit('state', state=store.state(), total=total, done=saved)
+        emit('state', state=store.state(), total=total, done=saved,
+             python=sys.version.split()[0] if bootstrap else None)
 
     stop = threading.Event()
     pool = ThreadPoolExecutor(max_workers=1)
@@ -331,6 +333,8 @@ def serve(root, manifest, language):
 
     def load(install, archive):
         started = time.monotonic()
+        if bootstrap:
+            return store.install(progress, stop)
         if install:
             # Warm-up runs against the staging folder before publication.
             voices = []
@@ -353,6 +357,9 @@ def serve(root, manifest, language):
             if job and job.done() and events.empty():
                 done, job = job, None
                 if not action:
+                    if bootstrap:
+                        executable = str(done.result())
+                        os.execv(executable, [executable, *sys.orig_argv[1:]])
                     pipe.voice, latency = done.result()
                     last_use = time.monotonic()
                     if snapshot:
@@ -445,7 +452,8 @@ def serve(root, manifest, language):
             pipe.player.stop()
             message = str(error)[:200]
             if isinstance(error, urllib.error.HTTPError):
-                message = f'Download refused (HTTP {error.code}) · Retry or import the model ZIP'
+                message = (f'Python download refused (HTTP {error.code}) · install python3.14 and restart'
+                           if bootstrap else f'Download refused (HTTP {error.code}) · Retry or import the model ZIP')
             emit('error', text=message, installed=store.live.is_dir())
     stop.set()
     pipe.player.close()

@@ -6,6 +6,8 @@ import os
 import platform
 import shutil
 import sys
+import subprocess
+import tarfile
 import threading
 import time
 import urllib.error
@@ -33,13 +35,17 @@ def packages(manifest, language):
     machine = platform.machine()
     wheels = {k: v for k, v in manifest['wheels'].items()
               if f'-{version}-{version}-' in k and k.endswith(f'_{machine}.whl')}
-    if len(wheels) != 2 or sys.implementation.name != 'cpython':
-        raise ValueError('Audio requires CPython 3.10–3.13 on Linux x86_64 or aarch64')
+    if sys.platform != 'linux' or machine not in ('x86_64', 'aarch64'):
+        raise ValueError(f'Unsupported platform: {sys.platform} {machine}. Use Linux x86_64 or aarch64.')
+    if (len(wheels) != 2 or sys.implementation.name != 'cpython'
+            or 't' in getattr(sys, 'abiflags', '')):
+        raise ValueError(f'Found {platform.python_implementation()} {platform.python_version()} · '
+                         'install standard CPython 3.11–3.14 for Audio')
     if language == 'en':
         wheels['dizione.zip'] = manifest['wheels']['dizione.zip']
     else:
         if sys.version_info < (3, 11):
-            raise ValueError('Russian voice requires Python 3.11–3.13')
+            raise ValueError('Russian voice requires Python 3.11–3.14')
         wheels.update((k, v) for k, v in manifest['wheels'].items() if k.startswith('tiny_voca_ru-'))
     return wheels
 
@@ -238,3 +244,96 @@ class Store:
             if not verify(self.live / name, spec):
                 raise ValueError('Damaged installation · remove and download again')
         self.unpack(self.live, threading.Event(), checking=True)
+
+
+def interpreter_version(executable):
+    """Check a candidate before exec, including version aliases and free-threaded builds."""
+    probe = ("import sys,ctypes,ssl; "
+             "print(sys.version_info.minor if sys.implementation.name == 'cpython' "
+             "and sys.version_info.major == 3 and 't' not in sys.abiflags else 0)")
+    try:
+        result = subprocess.run([executable, '-ISB', '-c', probe], capture_output=True,
+                                timeout=4, check=True)
+        return int(result.stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return 0
+
+
+def select_store(root, manifest, language):
+    """Stay offline on startup. Reuse an existing matching ABI if available."""
+    try:
+        current = Store(root, manifest, language)
+    except ValueError:
+        if (sys.platform != 'linux' or platform.machine() not in manifest['python']
+                or not hasattr(sys, 'orig_argv')):
+            raise
+        current = None
+    installed = root / language
+    versions = range(14, 9 if language == 'en' else 10, -1)
+    preferred = next((v for v in versions if any(installed.glob(f'numpy-*-cp3{v}-cp3{v}-*.whl'))), None)
+    if current and (preferred is None or preferred == sys.version_info.minor):
+        return current
+
+    candidates = [PythonInstall.executable(root)]
+    candidates.extend(shutil.which(f'python3.{v}') for v in versions)
+    fallback = None
+    for path in candidates:
+        if not path or not os.access(path, os.X_OK):
+            continue
+        version = interpreter_version(path)
+        if version not in versions:
+            continue
+        if preferred is None or preferred == version:
+            os.execv(path, [str(path), *sys.orig_argv[1:]])
+        fallback = fallback or path
+    if current:
+        return current
+    if fallback:
+        os.execv(fallback, [str(fallback), *sys.orig_argv[1:]])
+    return PythonInstall(root, manifest)
+
+
+class PythonInstall:
+    """Optional shared interpreter. Never writes to the system Python or PATH."""
+    def __init__(self, root, manifest):
+        self.live = self.executable(root).parents[2]
+        self.partial = root / (self.live.name + '.partial')
+        self.wheels = {}
+        self.specs = {'python.tar.gz': manifest['python'][platform.machine()]}
+
+    @staticmethod
+    def executable(root):
+        return root / 'cpython-3.14.10/python/bin/python3.14'
+
+    def state(self):
+        return 'Paused' if self.partial.is_dir() else 'Not installed'
+
+    def remove(self, partial_only=False):
+        if self.partial.is_dir():
+            shutil.rmtree(self.partial)
+
+    def install(self, emit, stop):
+        if not hasattr(tarfile, 'data_filter'):
+            raise ValueError('Install python3.14 and restart OctoType')
+        self.partial.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(self.partial).free < 180 * 1024**2:
+            raise OSError('Free at least 180 MB for the Audio interpreter')
+        transfer = Transfer(emit, stop)
+        spec = self.specs['python.tar.gz']
+        transfer.total = spec[1]
+        archive = self.partial / 'python.tar.gz'
+        transfer.fetch(archive, spec)
+        transfer.status('Installing Python')
+        folder = self.partial / 'python'
+        if folder.exists():
+            shutil.rmtree(folder)
+        with tarfile.open(archive, 'r:gz') as tar:
+            for member in tar:
+                transfer.check()
+                tar.extract(member, self.partial, filter='data')
+        if interpreter_version(folder / 'bin/python3.14') != 14:
+            raise ValueError('Python setup failed · install python3.14 and restart')
+        transfer.check()
+        archive.unlink()
+        self.partial.rename(self.live)
+        return self.executable(self.live.parent)

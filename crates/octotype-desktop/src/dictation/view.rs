@@ -377,6 +377,7 @@ impl Audio {
         let v = &self.view;
         let phase = c.phase;
         let name = if opts.ru { "Russian" } else { "English" };
+        let bootstrap = c.python.is_some();
         let transfer = matches!(phase, Phase::Paused | Phase::Downloading);
         v.transfer.set_visible(transfer);
         if transfer {
@@ -391,7 +392,8 @@ impl Audio {
             set_changed(
                 &v.details,
                 &format!(
-                    "{name} · {}",
+                    "{} · {}",
+                    if bootstrap { "Python 3.14" } else { name },
                     if paused { saved.as_str() } else { &c.progress }
                 ),
             );
@@ -426,10 +428,12 @@ impl Audio {
         v.remove.set_visible(c.installed);
         v.remove.set_sensitive(!active && !waiting && !finished);
         v.import.set_visible(
-            matches!(phase, Phase::Missing | Phase::Paused)
-                || phase == Phase::Failed && !c.installed && c.worker.is_some(),
+            !bootstrap
+                && (matches!(phase, Phase::Missing | Phase::Paused)
+                    || phase == Phase::Failed && !c.installed && c.worker.is_some()),
         );
         v.primary.set_label(match phase {
+            Phase::Missing if bootstrap => "Install Python 3.14",
             Phase::Missing => "Download model",
             Phase::Paused => "Resume",
             Phase::Sleeping => "Load model",
@@ -449,6 +453,9 @@ impl Audio {
         v.review.set_sensitive(ready);
         let status = match phase {
             Phase::Checking => "Checking voice files…",
+            Phase::Missing if bootstrap => {
+                "Audio needs its own Python interpreter. Your system Python will stay unchanged."
+            }
             Phase::Missing => {
                 "Model not installed · Download or import a ZIP. First setup needs internet for the runtime."
             }
@@ -472,10 +479,17 @@ impl Audio {
         };
         set_changed(&v.status, status);
         v.status.set_tooltip_text(Some(status));
-        let description = format!(
-            "Local speech  ·  Female and male voices  ·  {:.1} MB including runtime",
-            c.download_mb
-        );
+        let description = if let Some(version) = &c.python {
+            format!(
+                "Python {version} detected  ·  Download {:.1} MB for Audio",
+                c.download_mb
+            )
+        } else {
+            format!(
+                "Local speech  ·  Female and male voices  ·  {:.1} MB including runtime",
+                c.download_mb
+            )
+        };
         let mut hint = if matches!(phase, Phase::Missing | Phase::Paused) {
             description.as_str()
         } else {

@@ -58,14 +58,15 @@ fn supervise(
     commands: Receiver<Value>,
     notify: mpsc::Sender<Value>,
 ) -> io::Result<()> {
-    let mut child = Command::new("python3")
-        .args(["-I", "-S", "-B", "-u", "-c", WORKER])
-        .arg(root)
-        .arg(MANIFEST)
-        .arg(language)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
+    let mut child =
+        Command::new(std::env::var_os("OCTOTYPE_PYTHON").unwrap_or_else(|| "python3".into()))
+            .args(["-I", "-S", "-B", "-u", "-c", WORKER])
+            .arg(root)
+            .arg(MANIFEST)
+            .arg(language)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
     let stdout = child.stdout.take().unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let reader = thread::spawn(move || {

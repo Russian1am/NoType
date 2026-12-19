@@ -69,6 +69,7 @@ struct Channel {
     installed: bool,
     progress: String,
     download_mb: f64,
+    python: Option<String>,
     fraction: f64,
     error: String,
     round: Option<Round>,
@@ -156,6 +157,9 @@ impl Channel {
             dirty = true;
             match msg["event"].as_str().unwrap_or_default() {
                 "state" => {
+                    if let Some(value) = msg.get("python") {
+                        self.python = value.as_str().map(str::to_owned);
+                    }
                     if let Some(total) = msg["total"].as_f64() {
                         self.download_mb = total / 1e6;
                         self.fraction = msg["done"].as_f64().unwrap_or_default() / total.max(1.);
@@ -195,6 +199,7 @@ impl Channel {
                 "ready" => {
                     self.installed = true;
                     self.phase = Phase::Ready;
+                    self.python = None;
                     self.error.clear();
                     self.send(json!({"cmd":"volume","value":opts.volume}));
                     self.focus(focused, us);
@@ -438,7 +443,7 @@ impl Audio {
                 c.focus(false, self.us());
                 c.suspended = true;
                 c.send(json!({"cmd":"suspend"}));
-            } else if c.phase != Phase::Paused && c.round.is_none() {
+            } else if c.round.is_none() {
                 *c = Channel::default();
             }
             drop(c);
