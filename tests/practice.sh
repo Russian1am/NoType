@@ -8,14 +8,14 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_STATE_HOME=$tmp/state XDG_CACHE_HOME=$tmp/cache
 export GTK_A11Y=none GDK_BACKEND=x11
-mkdir -p "$tmp/config/notype"
-cfg="$tmp/config/notype/config.toml"
-db="$tmp/data/notype/notype.db"
+mkdir -p "$tmp/config/octotype"
+cfg="$tmp/config/octotype/config.toml"
+db="$tmp/data/octotype/octotype.db"
 printf 'ru=false\nraw_days=0\n[display]\nscroll="line"\n' > "$cfg"
 launch(){
     ./run.sh &
     pid=$!
-    w=$(timeout 8 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
+    w=$(timeout 8 xdotool search --onlyvisible --sync --name '^OctoType$' | tail -1)
     xdotool windowfocus --sync "$w"
     complete_onboarding
     sleep .4

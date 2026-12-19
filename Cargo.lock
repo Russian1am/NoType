@@ -136,7 +136,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 name = "corpus-compiler"
 version = "0.1.0"
 dependencies = [
- "notype-core",
+ "octotype-core",
 ]
 
 [[package]]
@@ -653,7 +653,16 @@ dependencies = [
 ]
 
 [[package]]
-name = "notype-core"
+name = "num-traits"
+version = "0.2.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
+dependencies = [
+ "autocfg",
+]
+
+[[package]]
+name = "octotype-core"
 version = "0.1.0"
 dependencies = [
  "criterion",
@@ -662,33 +671,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "notype-desktop"
-version = "0.6.0"
+name = "octotype-desktop"
+version = "0.7.0"
 dependencies = [
  "gtk4",
- "notype-core",
- "notype-storage",
+ "octotype-core",
+ "octotype-storage",
  "serde",
  "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]
-name = "notype-storage"
+name = "octotype-storage"
 version = "0.1.0"
 dependencies = [
- "notype-core",
+ "octotype-core",
  "rusqlite",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "num-traits"
-version = "0.2.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
-dependencies = [
- "autocfg",
 ]
 
 [[package]]

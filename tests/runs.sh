@@ -11,11 +11,11 @@ export GTK_A11Y=none GDK_BACKEND=x11
 legacy=vektortype
 mkdir -p "$tmp/config/$legacy" "$tmp/data/$legacy"
 old="$tmp/data/$legacy/$legacy.db"
-db="$tmp/data/notype/notype.db"
-cfg="$tmp/config/notype/config.toml"
+db="$tmp/data/octotype/octotype.db"
+cfg="$tmp/config/octotype/config.toml"
 printf 'ru=false\nmode=15\nwords=1\nseconds=0\ntheme=3\n[display]\nhalf=true\nvisible=1\nshape=3\n' > "$tmp/config/$legacy/config.toml"
-sqlite3 "$old" < crates/notype-storage/src/schema.sql
-sqlite3 "$old" < crates/notype-storage/src/resume.sql
+sqlite3 "$old" < crates/octotype-storage/src/schema.sql
+sqlite3 "$old" < crates/octotype-storage/src/resume.sql
 sqlite3 "$old" "INSERT INTO profiles VALUES(0);
  INSERT INTO sessions(profile,mode,started,us,net,cpm,accuracy,done,chars)
  VALUES(0,0,100,2000000,60,300,1,1,10);"
@@ -26,7 +26,7 @@ find_window() { timeout 5 xdotool search --onlyvisible --sync --name "$1" | tail
 launch() {
     ./run.sh &
     pid=$!
-    w=$(find_window '^NoType$')
+    w=$(find_window '^OctoType$')
     xdotool windowfocus --sync "$w"
     complete_onboarding
     sleep .25

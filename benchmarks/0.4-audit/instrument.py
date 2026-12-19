@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-src = Path("crates/notype-desktop/src")
+src = Path("crates/octotype-desktop/src")
 main = src / "main.rs"
 area = src / "area.rs"
 s = main.read_text().replace("let c = Config::load()?;", "let mut c = Config::load()?;")
@@ -39,7 +39,7 @@ if not f.exists():
     f = main
 s = f.read_text()
 i = s.index("let finish = move ||")
-j = s.index('if env::var_os("NOTYPE_IDLE")', i)
+j = s.index('if env::var_os("OCTOTYPE_IDLE")', i)
 s = s[:i] + """let finish = move || {
     let text=p.area.imp().session.borrow().as_ref().unwrap().target.clone();
     let limit=text.len().min(180);

@@ -8,13 +8,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state"
 export GTK_A11Y=none GDK_BACKEND=x11
-mkdir -p "$tmp/config/notype"
-echo 'ru=false' > "$tmp/config/notype/config.toml"
-db="$tmp/data/notype/notype.db"
+mkdir -p "$tmp/config/octotype"
+echo 'ru=false' > "$tmp/config/octotype/config.toml"
+db="$tmp/data/octotype/octotype.db"
 launch() {
     ./run.sh &
     pid=$!
-    window=$(timeout 8 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
+    window=$(timeout 8 xdotool search --onlyvisible --sync --name '^OctoType$' | tail -1)
     xdotool windowfocus --sync "$window"
     complete_onboarding
     sleep .2
@@ -52,7 +52,7 @@ sleep .4
 # Applying display-only preferences preserves the exercise.
 xdotool mousemove --window "$window" 681 183 click 1
 sleep .4
-grep -q '^half = true' "$tmp/config/notype/config.toml"
+grep -q '^half = true' "$tmp/config/octotype/config.toml"
 stop_app
 [[ $(checkpoint metrics.pos) == 16 && $(checkpoint target) == "$target" ]]
 [[ $(sqlite3 "$db" 'SELECT count(*) FROM sessions') == 1 ]]

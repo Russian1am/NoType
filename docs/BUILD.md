@@ -19,7 +19,7 @@ pacman -S base-devel gtk4 sqlite pkgconf
 | ./build.sh --offline | Переносимая release-сборка без загрузки crates |
 | ./build.sh --native | LLVM target-cpu=native для данной машины |
 | ./run.sh --build | Принудительное обращение к Cargo и запуск |
-| ./target/release/notype | Прямой запуск с обычным выбором рендерера GTK |
+| ./target/release/octotype | Прямой запуск с обычным выбором рендерера GTK |
 | ./profile.sh run | Профиль profiling с символами |
 | ./profile.sh memory --benchmark | Разовый анализ heaptrack в изолированной базе |
 | ./profile.sh cpu --benchmark | perf record с DWARF при разрешённых системных счётчиках |
@@ -29,4 +29,4 @@ pacman -S base-devel gtk4 sqlite pkgconf
 
 ## Установка в меню Ubuntu
 
-Выполните `./install.sh` из рабочей копии. Скрипту нужен Python 3 для экранирования пути в desktop-файле. Он устанавливает программу и словари в `$XDG_DATA_HOME/notype/app`, SVG в `icons/hicolor/scalable/apps` и ярлык io.github.Russian1am.NoType.desktop в `applications` относительно того же каталога данных. По умолчанию используется `~/.local/share`. Права администратора для установки приложения не нужны. Повторный запуск обновляет программу. Пользовательские файлы в `notype/corpus` имеют приоритет.
+Выполните `./install.sh` из рабочей копии. Скрипту нужен Python 3 для экранирования пути в desktop-файле. Он устанавливает программу и словари в `$XDG_DATA_HOME/octotype/app`, SVG в `icons/hicolor/scalable/apps` и ярлык io.github.Russian1am.OctoType.desktop в `applications` относительно того же каталога данных. По умолчанию используется `~/.local/share`. Права администратора для установки приложения не нужны. Повторный запуск обновляет программу. Пользовательские файлы в `octotype/corpus` имеют приоритет.

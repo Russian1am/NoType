@@ -17,7 +17,7 @@ fi
 
 export CARGO_TARGET_DIR="$TARGET_DIR"
 
-APP_NAME="notype"
+APP_NAME="octotype"
 APP_BIN="$TARGET_DIR/release/$APP_NAME"
 
 FORCE_BUILD=0
@@ -28,7 +28,7 @@ if [[ "${1:-}" == "--build" ]]; then
 fi
 
 if [[ "$FORCE_BUILD" -eq 1 || ! -x "$APP_BIN" ]]; then
-    printf '%s\n' "Building NoType..."
+    printf '%s\n' "Building OctoType..."
 
     if ! command -v cargo >/dev/null 2>&1; then
         printf '%s\n' \

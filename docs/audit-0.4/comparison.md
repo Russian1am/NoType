@@ -292,20 +292,20 @@
 
 |ID|Функция|Работа|Время O|Память O|
 |---|---|---|---|---|
-|N01|`crates/notype-core/src/learner.rs:67 · outranks`|Сравнение с учётом ничьей|1|1|
-|N02|`crates/notype-core/src/learner.rs:72 · skills`|Чтение навыков|1|1|
-|N03|`crates/notype-core/src/learner.rs:76 · reserve_skills`|Резерв с возможным ростом|H|H|
-|N04|`crates/notype-core/src/learner.rs:81 · restore_skill`|Загрузка с инвалидацией|1|1|
-|N05|`crates/notype-core/src/learner.rs:86 · record_fix`|Исправление|1|1|
-|N06|`crates/notype-core/src/learner.rs:94 · requeue`|Возврат неотправленной партии|D|D|
-|N07|`crates/notype-core/src/learner.rs:100 · refreshed_focus`|Проверка изменений|min(Δ,H)+1|1|
-|N08|`crates/notype-core/src/learner.rs:189 · scan`|Полный пересчёт|H|1|
-|N09|`crates/notype-core/src/learner.rs:250 · cached_focus_matches_scan_after_each_mutation`|Проверка против перебора|J·H|H|
-|N10|`crates/notype-desktop/src/controls.rs:13 · write_config`|Запись последней версии|X|X|
-|N11|`crates/notype-desktop/src/history.rs:10 · error_ranges`|Итератор байтовых интервалов|N+E|1|
-|N12|`crates/notype-desktop/src/history.rs:31 · unicode_error_ranges`|Проверка Unicode|N+E|E|
-|N13|`crates/notype-desktop/src/main.rs:641 · startup_rules`|Выбор снимка|logT+X+N+P|X+N+P|
-|N14|`crates/notype-desktop/src/main.rs:669 · pending_settings_reuse_checkpoint_and_fallback`|Проверка порядка чтения|N+X|N+X|
-|N15|`crates/notype-storage/src/runs.rs:76 · summaries`|Сводка страницы|logT+J·logT|J|
-|N16|`crates/notype-storage/src/runs.rs:98 · read_run`|Декодирование записи|N|N|
-|N17|`crates/notype-storage/src/runs.rs:123 · run`|Одна запись|logT+N|N|
+|N01|`crates/octotype-core/src/learner.rs:67 · outranks`|Сравнение с учётом ничьей|1|1|
+|N02|`crates/octotype-core/src/learner.rs:72 · skills`|Чтение навыков|1|1|
+|N03|`crates/octotype-core/src/learner.rs:76 · reserve_skills`|Резерв с возможным ростом|H|H|
+|N04|`crates/octotype-core/src/learner.rs:81 · restore_skill`|Загрузка с инвалидацией|1|1|
+|N05|`crates/octotype-core/src/learner.rs:86 · record_fix`|Исправление|1|1|
+|N06|`crates/octotype-core/src/learner.rs:94 · requeue`|Возврат неотправленной партии|D|D|
+|N07|`crates/octotype-core/src/learner.rs:100 · refreshed_focus`|Проверка изменений|min(Δ,H)+1|1|
+|N08|`crates/octotype-core/src/learner.rs:189 · scan`|Полный пересчёт|H|1|
+|N09|`crates/octotype-core/src/learner.rs:250 · cached_focus_matches_scan_after_each_mutation`|Проверка против перебора|J·H|H|
+|N10|`crates/octotype-desktop/src/controls.rs:13 · write_config`|Запись последней версии|X|X|
+|N11|`crates/octotype-desktop/src/history.rs:10 · error_ranges`|Итератор байтовых интервалов|N+E|1|
+|N12|`crates/octotype-desktop/src/history.rs:31 · unicode_error_ranges`|Проверка Unicode|N+E|E|
+|N13|`crates/octotype-desktop/src/main.rs:641 · startup_rules`|Выбор снимка|logT+X+N+P|X+N+P|
+|N14|`crates/octotype-desktop/src/main.rs:669 · pending_settings_reuse_checkpoint_and_fallback`|Проверка порядка чтения|N+X|N+X|
+|N15|`crates/octotype-storage/src/runs.rs:76 · summaries`|Сводка страницы|logT+J·logT|J|
+|N16|`crates/octotype-storage/src/runs.rs:98 · read_run`|Декодирование записи|N|N|
+|N17|`crates/octotype-storage/src/runs.rs:123 · run`|Одна запись|logT+N|N|

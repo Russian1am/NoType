@@ -1,6 +1,6 @@
-# NoType 0.5.0
+# OctoType 0.5.0
 
-[Руководство](USER_GUIDE.md) · [Снимок Free Practice](practice-0.5.png) · [База данных](DATABASE.md)
+[Руководство](USER_GUIDE.md) · [Снимок Free Practice](https://github.com/Russian1am/OctoType/blob/19111619f16c308ff211422f368f869752b7e87d/docs/practice-0.5.png) · [База данных](DATABASE.md)
 
 ## Интерфейс и режимы
 
@@ -17,10 +17,10 @@
 
 | Пакет | Файлы и назначение |
 |---|---|
-| notype-desktop | `main.rs`, `flow.rs`, `controls.rs` управляют панелями и состояниями экзамена. Одно решение о доступности набора синхронизирует ввод, размытие, часы и подсказки |
-| notype-desktop | `toolbar.rs`, `ui.rs`, `options.rs`, `palette.rs`, `theme.css` отвечают за навигацию, настройки и оформление. `area.rs` рисует текст, `history.rs` и `statistics.rs` показывают результаты |
-| notype-core | `typing.rs` ведёт счётчики, сдвигает буфер и собирает интервалы. `adaptive.rs` подбирает слова |
-| notype-storage | `lib.rs`, `runs.rs`, `diagnostics.sql`, `diagnostics.rs` сохраняют данные и формируют отчёт вне потока GTK |
+| octotype-desktop | `main.rs`, `flow.rs`, `controls.rs` управляют панелями и состояниями экзамена. Одно решение о доступности набора синхронизирует ввод, размытие, часы и подсказки |
+| octotype-desktop | `toolbar.rs`, `ui.rs`, `options.rs`, `palette.rs`, `theme.css` отвечают за навигацию, настройки и оформление. `area.rs` рисует текст, `history.rs` и `statistics.rs` показывают результаты |
+| octotype-core | `typing.rs` ведёт счётчики, сдвигает буфер и собирает интервалы. `adaptive.rs` подбирает слова |
+| octotype-storage | `lib.rs`, `runs.rs`, `diagnostics.sql`, `diagnostics.rs` сохраняют данные и формируют отчёт вне потока GTK |
 
 Миграция SQLite 3 → 4 транзакционно добавляет таблицу агрегатов `transitions` и индекс `exam_history`. Идентификаторы прежних режимов 0–13 сохранены. Новые режимы используют 14–16. В прежних снимках отсутствующие счётчики выбывших символов считаются нулевыми. Можно закончить старое упражнение. Исторические интервалы не достраиваются. Новые агрегаты сохраняются даже при отключённом журнале событий.
 

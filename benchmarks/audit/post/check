@@ -1,8 +1,8 @@
-    Checking vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage)
-    Checking vektortype-desktop v0.2.1 (/workspace/NoType/crates/vektortype-desktop)
+    Checking vektortype-storage v0.1.0 (/workspace/OctoType/crates/vektortype-storage)
+    Checking vektortype-desktop v0.2.1 (/workspace/OctoType/crates/vektortype-desktop)
     Finished `dev` profile [unoptimized] target(s) in 1.96s
-   Compiling vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage)
-   Compiling vektortype-desktop v0.2.1 (/workspace/NoType/crates/vektortype-desktop)
+   Compiling vektortype-storage v0.1.0 (/workspace/OctoType/crates/vektortype-storage)
+   Compiling vektortype-desktop v0.2.1 (/workspace/OctoType/crates/vektortype-desktop)
     Finished `test` profile [unoptimized] target(s) in 2.50s
      Running unittests src/main.rs (target/debug/build/corpus-compiler/99a8256bd420c22c/out/corpus_compiler-99a8256bd420c22c)
 
@@ -73,7 +73,7 @@ running 0 tests
 
 test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-   Compiling vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage)
-   Compiling vektortype-desktop v0.2.1 (/workspace/NoType/crates/vektortype-desktop)
+   Compiling vektortype-storage v0.1.0 (/workspace/OctoType/crates/vektortype-storage)
+   Compiling vektortype-desktop v0.2.1 (/workspace/OctoType/crates/vektortype-desktop)
     Finished `release` profile [optimized] target(s) in 16.22s
 X11 input, restart, dialogs, backup and CSV passed

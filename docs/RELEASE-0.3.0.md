@@ -1,4 +1,4 @@
-# NoType 0.3.0
+# OctoType 0.3.0
 
 ## Изменения
 
@@ -9,7 +9,7 @@
 - Главное окно сохраняет размер и введённый текст. Правила уже начатого упражнения действуют до конца. Следующее задание готовится автоматически. Панель результатов закрывается по Enter или щелчку. Отсчёт начинается с ввода.
 - В F6 доступны дата и время, режим, язык, параметры, WPM, CPM, точность, длительность, число верных символов и ошибок. Подробности содержат задание с подчёркиванием ошибок и график при наличии замеров.
 
-[Основное окно](practice.png) · [Палитра](colors.png) · [Half-blind](half-blind.png) · [Руководство](USER_GUIDE.md)
+[Основное окно](practice.png) · [Палитра](colors.png) · [Half-blind](https://github.com/Russian1am/OctoType/blob/19111619f16c308ff211422f368f869752b7e87d/docs/half-blind.png) · [Руководство](USER_GUIDE.md)
 
 ## Устройство
 
@@ -73,41 +73,41 @@ M Cargo.lock
 M Cargo.toml
 M README.md
 M assets/corpus/LICENSE.md
-A assets/icons/io.github.Russian1am.NoType.svg
-A assets/io.github.Russian1am.NoType.desktop
+A assets/icons/io.github.Russian1am.OctoType.svg
+A assets/io.github.Russian1am.OctoType.desktop
 M benchmark.sh
 A benchmarks/0.3.0/after.csv
 A benchmarks/0.3.0/before.csv
 M build.sh
-R crates/notype-core/Cargo.toml
-R crates/notype-core/benches/selection.rs
-R crates/notype-core/src/adaptive.rs
-R crates/notype-core/src/corpus.rs
-R crates/notype-core/src/learner.rs
-R crates/notype-core/src/lib.rs
-R crates/notype-core/src/typing.rs
-R crates/notype-core/tests/practice.rs
-R crates/notype-desktop/Cargo.toml
-R crates/notype-desktop/src/area.rs
-R crates/notype-desktop/src/benchmark.rs
-R crates/notype-desktop/src/config.rs
-A crates/notype-desktop/src/controls.rs
-A crates/notype-desktop/src/history.rs
-R crates/notype-desktop/src/lesson.rs
-R crates/notype-desktop/src/main.rs
-A crates/notype-desktop/src/options.rs
-R crates/notype-desktop/src/palette.rs
-R crates/notype-desktop/src/theme.css
-R crates/notype-desktop/src/toolbar.rs
-R crates/notype-desktop/src/ui.rs
-R crates/notype-storage/Cargo.toml
-R crates/notype-storage/examples/measure.rs
-R crates/notype-storage/src/lib.rs
-R crates/notype-storage/src/resume.sql
-A crates/notype-storage/src/runs.rs
-A crates/notype-storage/src/runs.sql
-R crates/notype-storage/src/schema.sql
-R crates/notype-storage/tests/storage.rs
+R crates/octotype-core/Cargo.toml
+R crates/octotype-core/benches/selection.rs
+R crates/octotype-core/src/adaptive.rs
+R crates/octotype-core/src/corpus.rs
+R crates/octotype-core/src/learner.rs
+R crates/octotype-core/src/lib.rs
+R crates/octotype-core/src/typing.rs
+R crates/octotype-core/tests/practice.rs
+R crates/octotype-desktop/Cargo.toml
+R crates/octotype-desktop/src/area.rs
+R crates/octotype-desktop/src/benchmark.rs
+R crates/octotype-desktop/src/config.rs
+A crates/octotype-desktop/src/controls.rs
+A crates/octotype-desktop/src/history.rs
+R crates/octotype-desktop/src/lesson.rs
+R crates/octotype-desktop/src/main.rs
+A crates/octotype-desktop/src/options.rs
+R crates/octotype-desktop/src/palette.rs
+R crates/octotype-desktop/src/theme.css
+R crates/octotype-desktop/src/toolbar.rs
+R crates/octotype-desktop/src/ui.rs
+R crates/octotype-storage/Cargo.toml
+R crates/octotype-storage/examples/measure.rs
+R crates/octotype-storage/src/lib.rs
+R crates/octotype-storage/src/resume.sql
+A crates/octotype-storage/src/runs.rs
+A crates/octotype-storage/src/runs.sql
+R crates/octotype-storage/src/schema.sql
+R crates/octotype-storage/tests/storage.rs
 M docs/ARCHITECTURE.md
 M docs/AUDIT.md
 M docs/BUILD.md

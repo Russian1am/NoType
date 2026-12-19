@@ -8,13 +8,13 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export XDG_CONFIG_HOME="$tmp/config" XDG_DATA_HOME="$tmp/data" XDG_CACHE_HOME="$tmp/cache" XDG_STATE_HOME="$tmp/state"
 export GTK_A11Y=none GDK_BACKEND=x11
-mkdir -p "$tmp/config/notype"
-echo 'ru=false' > "$tmp/config/notype/config.toml"
-db="$tmp/data/notype/notype.db"
+mkdir -p "$tmp/config/octotype"
+echo 'ru=false' > "$tmp/config/octotype/config.toml"
+db="$tmp/data/octotype/octotype.db"
 find_window() { timeout 8 xdotool search --onlyvisible --sync --name "$1" | tail -1; }
 ./run.sh &
 pid=$!
-w=$(find_window '^NoType$')
+w=$(find_window '^OctoType$')
 xdotool windowfocus --sync "$w"
 complete_onboarding
 sleep .3
@@ -59,10 +59,10 @@ wait "$pid"
 echo 'Single instance, concurrent reads, blocked autosave and automatic recovery passed'
 
 # A 0.4 benchmark preference now opens an exam. Do not touch the old bank.
-printf 'ru=false\nmode=11\n' > "$tmp/config/notype/config.toml"
+printf 'ru=false\nmode=11\n' > "$tmp/config/octotype/config.toml"
 ./run.sh &
 pid=$!
-w=$(find_window '^NoType$')
+w=$(find_window '^OctoType$')
 sleep .4
 xdotool windowfocus --sync "$w" type 'blocked'
 xdotool key F5

@@ -7,12 +7,12 @@ if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/keyboard.sh" --
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_CACHE_HOME=$tmp/cache XDG_STATE_HOME=$tmp/state GTK_A11Y=none GDK_BACKEND=x11
-mkdir -p "$tmp/config/notype"
-cfg=$tmp/config/notype/config.toml
+mkdir -p "$tmp/config/octotype"
+cfg=$tmp/config/octotype/config.toml
 launch() {
     ./run.sh &
     pid=$!
-    w=$(timeout 8 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
+    w=$(timeout 8 xdotool search --onlyvisible --sync --name '^OctoType$' | tail -1)
     xdotool windowfocus --sync "$w"
     complete_onboarding
     sleep .35
@@ -25,9 +25,10 @@ coverage() {
     import -window "$w" -crop 510x184+309+554 -depth 8 gray:- |
         python3 -c 'import sys; p=sys.stdin.buffer.read(); print(sum(x>36 for x in p)*100//len(p))'
 }
-for mode in 14 16 17; do
+for mode in 14 16 17 18; do
     x=515
     if [[ $mode == 14 ]]; then x=580; fi
+    if [[ $mode == 18 ]]; then x=495; fi
     for view in static line code sentence; do
         printf 'ru=false\nmode=%d\nwords=1\n[display]\nscroll="%s"\n' "$mode" "$view" >"$cfg"
         launch

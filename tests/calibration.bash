@@ -1,6 +1,6 @@
 # Use the actual mandatory screen with a private XDG profile and US layout.
 complete_onboarding() {
-    local path="$XDG_DATA_HOME/notype/notype.db" prompt
+    local path="$XDG_DATA_HOME/octotype/octotype.db" prompt
     for _ in {1..60}; do
         [[ $(sqlite3 "$path" "SELECT count(*) FROM settings WHERE key='rhythm.v1'") == 0 ]] || return 0
         prompt=$(sqlite3 "$path" "SELECT json_extract(value,'$.progress.target') FROM settings WHERE key='calibration.draft'")

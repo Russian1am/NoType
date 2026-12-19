@@ -6,15 +6,15 @@ if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/profiles.sh" --
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_CACHE_HOME=$tmp/cache XDG_STATE_HOME=$tmp/state GTK_A11Y=none GDK_BACKEND=x11
-mkdir -p "$tmp/config/notype"
-echo ru=false > "$tmp/config/notype/config.toml"
+mkdir -p "$tmp/config/octotype"
+echo ru=false > "$tmp/config/octotype/config.toml"
 ./run.sh &
 pid=$!
-w=$(timeout 7 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
+w=$(timeout 7 xdotool search --onlyvisible --sync --name '^OctoType$' | tail -1)
 xdotool windowfocus --sync "$w"
 complete_onboarding
 sleep .35
-cfg=$tmp/config/notype/config.toml
+cfg=$tmp/config/octotype/config.toml
 editor() {
  xdotool windowfocus "$w" key F4
  d=$w

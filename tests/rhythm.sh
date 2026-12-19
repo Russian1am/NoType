@@ -7,16 +7,16 @@ if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/rhythm.sh" --is
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_CACHE_HOME=$tmp/cache XDG_STATE_HOME=$tmp/state GTK_A11Y=none GDK_BACKEND=x11
-mkdir -p "$tmp/config/notype"
-cfg=$tmp/config/notype/config.toml
-db=$tmp/data/notype/notype.db
+mkdir -p "$tmp/config/octotype"
+cfg=$tmp/config/octotype/config.toml
+db=$tmp/data/octotype/octotype.db
 sql() { sqlite3 -cmd '.timeout 1500' "$db" "$1"; }
 draft() { sql "SELECT json_extract(value,'$.progress.$1') FROM settings WHERE key='calibration.draft'"; }
 profile() { sql "SELECT json_extract(value,'$.baseline.wpm') FROM settings WHERE key='rhythm.v1'"; }
 launch() {
     ./run.sh &
     pid=$!
-    w=$(timeout 8 xdotool search --onlyvisible --sync --name '^NoType$' | tail -1)
+    w=$(timeout 8 xdotool search --onlyvisible --sync --name '^OctoType$' | tail -1)
     xdotool windowfocus --sync "$w"
     sleep .4
 }

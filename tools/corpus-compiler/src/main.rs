@@ -4,7 +4,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if args.len() != 4 || !(args[1] == "ru" || args[1] == "en") {
         return Err("usage: corpus-compiler ru|en source.txt output.vtc".into());
     }
-    let bytes = notype_core::corpus::compile(&fs::read_to_string(&args[2])?, args[1] == "ru")?;
+    let bytes = octotype_core::corpus::compile(&fs::read_to_string(&args[2])?, args[1] == "ru")?;
     let tmp = PathBuf::from(&args[3]).with_extension(format!("{}.tmp", std::process::id()));
     let mut f = fs::File::create_new(&tmp)?;
     f.write_all(&bytes)?;

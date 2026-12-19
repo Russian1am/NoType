@@ -7,12 +7,12 @@ cp -r Cargo* crates assets tools "$out/src"
 (
 cd "$out/src"
 python3 "$W/instrument.py"
-cp "$W/scale.rs" crates/notype-storage/examples/
-if [[ $1 == post ]];then sed -i 's/notype_storage::runs/notype_storage::summaries/;s/m.skills.len()/m.skills().len()/' crates/notype-storage/examples/scale.rs;fi
+cp "$W/scale.rs" crates/octotype-storage/examples/
+if [[ $1 == post ]];then sed -i 's/octotype_storage::runs/octotype_storage::summaries/;s/m.skills.len()/m.skills().len()/' crates/octotype-storage/examples/scale.rs;fi
 touch crates/*/src/*.rs
-cargo build --release --locked -p notype-desktop -p notype-storage --bin notype --example scale
+cargo build --release --locked -p octotype-desktop -p octotype-storage --bin octotype --example scale
 )
-cp "$CARGO_TARGET_DIR/release/notype" "$out/probe"
+cp "$CARGO_TARGET_DIR/release/octotype" "$out/probe"
 "$CARGO_TARGET_DIR/release/examples/scale" > "$out/scale.tsv"
 export GTK_A11Y=none GSK_RENDERER=cairo GDK_DISABLE=gl,vulkan WORDS=300 HZ_TICKS=$(getconf CLK_TCK)
 export XDG_CONFIG_HOME=$out/config XDG_DATA_HOME=$out/data XDG_CACHE_HOME=$out/cache XDG_STATE_HOME=$out/state

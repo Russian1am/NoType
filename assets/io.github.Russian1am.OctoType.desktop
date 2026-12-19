@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OctoType
+Comment=Touch typing practice
+Comment[ru]=Тренажёр слепой печати
+Exec=octotype
+Icon=io.github.Russian1am.OctoType
+StartupWMClass=io.github.Russian1am.OctoType
+Categories=Education;Languages;
+Terminal=false

@@ -1,7 +1,7 @@
-diff --git a/crates/notype-core/src/adaptive.rs b/crates/notype-core/src/adaptive.rs
+diff --git a/crates/octotype-core/src/adaptive.rs b/crates/octotype-core/src/adaptive.rs
 index 9d9c4b9..c858b67 100644
---- a/crates/notype-core/src/adaptive.rs
-+++ b/crates/notype-core/src/adaptive.rs
+--- a/crates/octotype-core/src/adaptive.rs
++++ b/crates/octotype-core/src/adaptive.rs
 @@ -76,7 +76,7 @@ impl Selector {
              let (mut deficit, mut review, mut explore, mut risk, mut n, mut hit, mut jitter) =
                  (0., 0., 0., 0., 0., false, 0.);
@@ -11,10 +11,10 @@ index 9d9c4b9..c858b67 100644
                  deficit += s.deficit();
                  review += 1. - s.retention(now);
                  explore += 1. - s.confidence();
-diff --git a/crates/notype-core/src/corpus.rs b/crates/notype-core/src/corpus.rs
+diff --git a/crates/octotype-core/src/corpus.rs b/crates/octotype-core/src/corpus.rs
 index 13fa527..a40da6f 100644
---- a/crates/notype-core/src/corpus.rs
-+++ b/crates/notype-core/src/corpus.rs
+--- a/crates/octotype-core/src/corpus.rs
++++ b/crates/octotype-core/src/corpus.rs
 @@ -132,7 +132,7 @@ impl Corpus {
          }
          let (n, start, count) = (read(b, 8), read(b, 12), read(b, 16));
@@ -62,10 +62,10 @@ index 13fa527..a40da6f 100644
      bytes[HEADER..HEADER + 4].fill(255);
      assert!(
          Corpus::parse(Data::Built(bytes.clone()), true)
-diff --git a/crates/notype-core/src/learner.rs b/crates/notype-core/src/learner.rs
+diff --git a/crates/octotype-core/src/learner.rs b/crates/octotype-core/src/learner.rs
 index aba4b7a..f4d0bd8 100644
---- a/crates/notype-core/src/learner.rs
-+++ b/crates/notype-core/src/learner.rs
+--- a/crates/octotype-core/src/learner.rs
++++ b/crates/octotype-core/src/learner.rs
 @@ -31,10 +31,19 @@ impl Skill {
              .min(1.5)
      }
@@ -231,10 +231,10 @@ index aba4b7a..f4d0bd8 100644
 +    m.restore_skill(best, Skill::default());
 +    assert_ne!(m.weakest(0, 4), Some(best));
 +}
-diff --git a/crates/notype-core/src/lib.rs b/crates/notype-core/src/lib.rs
+diff --git a/crates/octotype-core/src/lib.rs b/crates/octotype-core/src/lib.rs
 index 9f2ce21..82cd198 100644
---- a/crates/notype-core/src/lib.rs
-+++ b/crates/notype-core/src/lib.rs
+--- a/crates/octotype-core/src/lib.rs
++++ b/crates/octotype-core/src/lib.rs
 @@ -10,8 +10,8 @@ pub const EN: &str = "qwertyuiopasdfghjklzxcvbnm";
  pub fn alphabet(ru: bool) -> &'static str {
      if ru { RU } else { EN }
@@ -246,10 +246,10 @@ index 9f2ce21..82cd198 100644
      use std::sync::LazyLock;
      static POSITIONS: LazyLock<[[u8; 256]; 2]> = LazyLock::new(|| {
          [EN, RU].map(|letters| {
-diff --git a/crates/notype-core/src/typing.rs b/crates/notype-core/src/typing.rs
+diff --git a/crates/octotype-core/src/typing.rs b/crates/octotype-core/src/typing.rs
 index 4c81460..617a29c 100644
---- a/crates/notype-core/src/typing.rs
-+++ b/crates/notype-core/src/typing.rs
+--- a/crates/octotype-core/src/typing.rs
++++ b/crates/octotype-core/src/typing.rs
 @@ -168,8 +168,7 @@ pub struct Session {
  impl Session {
      pub fn new(text: &str, ru: bool, mut model: Model) -> Self {
@@ -274,10 +274,10 @@ index 4c81460..617a29c 100644
                  }
                  m.elapsed = self.carry + key.us.saturating_sub(*self.start.get_or_insert(key.us))
              }
-diff --git a/crates/notype-core/tests/practice.rs b/crates/notype-core/tests/practice.rs
+diff --git a/crates/octotype-core/tests/practice.rs b/crates/octotype-core/tests/practice.rs
 index b532bd2..11ac3e4 100644
---- a/crates/notype-core/tests/practice.rs
-+++ b/crates/notype-core/tests/practice.rs
+--- a/crates/octotype-core/tests/practice.rs
++++ b/crates/octotype-core/tests/practice.rs
 @@ -48,7 +48,7 @@ fn repeat_overlap_and_blur() {
      s.input(k, 1);
      assert_eq!(s.m.overlaps, 1);
@@ -307,10 +307,10 @@ index b532bd2..11ac3e4 100644
      assert_eq!(s.m.hold, 40);
  }
 
-diff --git a/crates/notype-desktop/src/area.rs b/crates/notype-desktop/src/area.rs
+diff --git a/crates/octotype-desktop/src/area.rs b/crates/octotype-desktop/src/area.rs
 index 8323b57..5b1ef54 100644
---- a/crates/notype-desktop/src/area.rs
-+++ b/crates/notype-desktop/src/area.rs
+--- a/crates/octotype-desktop/src/area.rs
++++ b/crates/octotype-desktop/src/area.rs
 @@ -27,22 +27,27 @@ struct Geometry {
  impl Geometry {
      fn new(obj: &TypingArea, session: &Session, width: i32, font: &str) -> Self {
@@ -490,10 +490,10 @@ index 8323b57..5b1ef54 100644
          for blind in [false, true] {
              c.display.scroll = mode;
              c.display.half = blind;
-diff --git a/crates/notype-desktop/src/controls.rs b/crates/notype-desktop/src/controls.rs
+diff --git a/crates/octotype-desktop/src/controls.rs b/crates/octotype-desktop/src/controls.rs
 index 151401d..e5aea6c 100644
---- a/crates/notype-desktop/src/controls.rs
-+++ b/crates/notype-desktop/src/controls.rs
+--- a/crates/octotype-desktop/src/controls.rs
++++ b/crates/octotype-desktop/src/controls.rs
 @@ -2,9 +2,17 @@ use super::*;
 
  impl Practice {
@@ -532,7 +532,7 @@ index 151401d..e5aea6c 100644
 +            match result {
 +                Ok(Ok(())) => (),
 +                Ok(Err(message)) => p.hint.set_text(&message),
-+                Err(_) => p.hint.set_text("NoType · settings writer failed"),
++                Err(_) => p.hint.set_text("OctoType · settings writer failed"),
              }
          });
      }
@@ -551,13 +551,13 @@ index 151401d..e5aea6c 100644
              self.keyboard_slot.append(&k.view);
              self.keyboard.replace(Some(k));
              self.lit.set(None);
-diff --git a/crates/notype-desktop/src/history.rs b/crates/notype-desktop/src/history.rs
+diff --git a/crates/octotype-desktop/src/history.rs b/crates/octotype-desktop/src/history.rs
 index 18cc3b3..6191a7b 100644
---- a/crates/notype-desktop/src/history.rs
-+++ b/crates/notype-desktop/src/history.rs
+--- a/crates/octotype-desktop/src/history.rs
++++ b/crates/octotype-desktop/src/history.rs
 @@ -5,6 +5,43 @@ use crate::{
  use gtk::{glib, prelude::*};
- use notype_storage::{self as db, Run};
+ use octotype_storage::{self as db, Run};
 
 +// Mistakes are stored in scalar order. Pango needs byte offsets. Share
 +// one pair of attributes across each contiguous stretch of mistakes.
@@ -630,8 +630,8 @@ index 18cc3b3..6191a7b 100644
          );
          glib::spawn_future_local(async move {
              let result = gtk::gio::spawn_blocking(move || {
--                db::open(&dir("DATA").join("notype.db"), false).and_then(|db| db::runs(&db, id))
-+                db::open(&dir("DATA").join("notype.db"), false)
+-                db::open(&dir("DATA").join("octotype.db"), false).and_then(|db| db::runs(&db, id))
++                db::open(&dir("DATA").join("octotype.db"), false)
 +                    .and_then(|db| db::summaries(&db, id))
              })
              .await;
@@ -649,7 +649,7 @@ index 18cc3b3..6191a7b 100644
 +                    btn.set_sensitive(false);
 +                    glib::spawn_future_local(async move {
 +                        let result = gtk::gio::spawn_blocking(move || {
-+                            db::open(&dir("DATA").join("notype.db"), false)
++                            db::open(&dir("DATA").join("octotype.db"), false)
 +                                .and_then(|db| db::run(&db, id))
 +                        })
 +                        .await;
@@ -666,10 +666,10 @@ index 18cc3b3..6191a7b 100644
                  });
                  list.append(&button);
              }
-diff --git a/crates/notype-desktop/src/lesson.rs b/crates/notype-desktop/src/lesson.rs
+diff --git a/crates/octotype-desktop/src/lesson.rs b/crates/octotype-desktop/src/lesson.rs
 index 1a9d444..b6913b9 100644
---- a/crates/notype-desktop/src/lesson.rs
-+++ b/crates/notype-desktop/src/lesson.rs
+--- a/crates/octotype-desktop/src/lesson.rs
++++ b/crates/octotype-desktop/src/lesson.rs
 @@ -19,13 +19,13 @@ pub fn corpus(ru: bool) -> Corpus {
  pub fn selector(c: &Config, m: &Model) -> Selector {
      let mut sel = Selector::new(
@@ -706,10 +706,10 @@ index 1a9d444..b6913b9 100644
      }
      sel
  }
-diff --git a/crates/notype-desktop/src/main.rs b/crates/notype-desktop/src/main.rs
+diff --git a/crates/octotype-desktop/src/main.rs b/crates/octotype-desktop/src/main.rs
 index fbea2dd..52c7cc4 100644
---- a/crates/notype-desktop/src/main.rs
-+++ b/crates/notype-desktop/src/main.rs
+--- a/crates/octotype-desktop/src/main.rs
++++ b/crates/octotype-desktop/src/main.rs
 @@ -54,6 +54,7 @@ struct Practice {
      preparing: Cell<bool>,
      generation: Cell<u64>,
@@ -800,7 +800,7 @@ index fbea2dd..52c7cc4 100644
 +fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
      let c = &mut config;
 -    let requested = c.mode;
-     let path = dir("DATA").join("notype.db");
+     let path = dir("DATA").join("octotype.db");
      let conn = db::open(&path, c.full_sync)?;
 +    let (mut desired, saved) = startup_rules(c, |active| {
 +        Ok(db::resume(&conn, active.profile(), MODES[active.mode])?)
@@ -830,14 +830,14 @@ index fbea2dd..52c7cc4 100644
          && !bench
      {
 @@ -983,25 +1052,5 @@ fn main() -> Result<()> {
-     glib::set_application_name("NoType");
+     glib::set_application_name("OctoType");
      let theme = gtk::IconTheme::for_display(&gdk::Display::default().unwrap());
      theme.add_search_path("assets/icons");
 -    let mut desired = c.clone();
 -    if let Some(r) = c.unfinished.take() {
 -        let mut active = c.clone();
 -        active.set_rules(r);
--        let db = db::open(&dir("DATA").join("notype.db"), c.full_sync)?;
+-        let db = db::open(&dir("DATA").join("octotype.db"), c.full_sync)?;
 -        if db::resume(&db, active.profile(), MODES[active.mode])?.is_some() {
 -            c = active;
 -        }
@@ -847,7 +847,7 @@ index fbea2dd..52c7cc4 100644
 -        desired.mode = 0;
 -    }
 -    if MODES[c.mode] == Mode::Free {
--        let db = db::open(&dir("DATA").join("notype.db"), c.full_sync)?;
+-        let db = db::open(&dir("DATA").join("octotype.db"), c.full_sync)?;
 -        if db::resume(&db, c.profile(), MODES[c.mode])?.is_none() {
 -            c.mode = 0;
 -            desired.mode = 0;
@@ -856,10 +856,10 @@ index fbea2dd..52c7cc4 100644
 -    run(c, desired, start, bench)
 +    run(c, start, bench)
  }
-diff --git a/crates/notype-desktop/src/palette.rs b/crates/notype-desktop/src/palette.rs
+diff --git a/crates/octotype-desktop/src/palette.rs b/crates/octotype-desktop/src/palette.rs
 index 3374514..d6b0b75 100644
---- a/crates/notype-desktop/src/palette.rs
-+++ b/crates/notype-desktop/src/palette.rs
+--- a/crates/octotype-desktop/src/palette.rs
++++ b/crates/octotype-desktop/src/palette.rs
 @@ -509,7 +509,9 @@ pub fn editor(
              {
                  title = field.text().trim().to_owned();
@@ -871,10 +871,10 @@ index 3374514..d6b0b75 100644
                  n += 1;
                  title = format!("{base} {n}");
              }
-diff --git a/crates/notype-desktop/src/ui.rs b/crates/notype-desktop/src/ui.rs
+diff --git a/crates/octotype-desktop/src/ui.rs b/crates/octotype-desktop/src/ui.rs
 index 179db0e..2f2b039 100644
---- a/crates/notype-desktop/src/ui.rs
-+++ b/crates/notype-desktop/src/ui.rs
+--- a/crates/octotype-desktop/src/ui.rs
++++ b/crates/octotype-desktop/src/ui.rs
 @@ -16,13 +16,14 @@ pub fn button(text: &str) -> gtk::Button {
  }
  pub struct Keyboard {
@@ -940,10 +940,10 @@ index 179db0e..2f2b039 100644
          }
      }
  }
-diff --git a/crates/notype-storage/examples/measure.rs b/crates/notype-storage/examples/measure.rs
+diff --git a/crates/octotype-storage/examples/measure.rs b/crates/octotype-storage/examples/measure.rs
 index 807da01..9db3887 100644
---- a/crates/notype-storage/examples/measure.rs
-+++ b/crates/notype-storage/examples/measure.rs
+--- a/crates/octotype-storage/examples/measure.rs
++++ b/crates/octotype-storage/examples/measure.rs
 @@ -102,7 +102,7 @@ INSERT INTO keystroke_events SELECT 1,x*1000,31,102,102,0,0,x,102,0,0,0,0,1000 F
              drop(conn);
              measure(&format!("db_open_and_load_{count}_ms"), 50, 1e3, || {
@@ -953,11 +953,11 @@ index 807da01..9db3887 100644
                  black_box(db::cached(&db, 1).unwrap());
              });
              conn = db::open(&file, false)?;
-diff --git a/crates/notype-storage/src/lib.rs b/crates/notype-storage/src/lib.rs
+diff --git a/crates/octotype-storage/src/lib.rs b/crates/octotype-storage/src/lib.rs
 index 9e946a6..28658a2 100644
---- a/crates/notype-storage/src/lib.rs
-+++ b/crates/notype-storage/src/lib.rs
-@@ -4,7 +4,7 @@ use notype_core::{
+--- a/crates/octotype-storage/src/lib.rs
++++ b/crates/octotype-storage/src/lib.rs
+@@ -4,7 +4,7 @@ use octotype_core::{
      learner::{Model, Skill},
      typing::{Event, Metrics, Progress, Session},
  };
@@ -975,10 +975,10 @@ index 9e946a6..28658a2 100644
      }
      Ok(m)
  }
-diff --git a/crates/notype-storage/src/runs.rs b/crates/notype-storage/src/runs.rs
+diff --git a/crates/octotype-storage/src/runs.rs b/crates/octotype-storage/src/runs.rs
 index d0434cf..c846f01 100644
---- a/crates/notype-storage/src/runs.rs
-+++ b/crates/notype-storage/src/runs.rs
+--- a/crates/octotype-storage/src/runs.rs
++++ b/crates/octotype-storage/src/runs.rs
 @@ -64,33 +64,69 @@ pub struct Run {
      pub correct: u32,
      pub details: Option<Details>,
@@ -1070,10 +1070,10 @@ index d0434cf..c846f01 100644
 +    ))?;
 +    query.query_map([before], read_run)?.collect()
 +}
-diff --git a/crates/notype-storage/tests/storage.rs b/crates/notype-storage/tests/storage.rs
+diff --git a/crates/octotype-storage/tests/storage.rs b/crates/octotype-storage/tests/storage.rs
 index e29d6cd..2da1deb 100644
---- a/crates/notype-storage/tests/storage.rs
-+++ b/crates/notype-storage/tests/storage.rs
+--- a/crates/octotype-storage/tests/storage.rs
++++ b/crates/octotype-storage/tests/storage.rs
 @@ -47,8 +47,8 @@ fn restart_and_prune() {
      db.execute("UPDATE settings SET value='bad cache'", [])
          .unwrap();
@@ -1089,8 +1089,8 @@ index e29d6cd..2da1deb 100644
          assert_eq!(db.query_row(sql, [], |r| r.get::<_, usize>(0)).unwrap(), 1)
      }
      assert_eq!(
--        load(&db, 1).unwrap().skills[&(notype_core::code('л') as u32)].n,
-+        load(&db, 1).unwrap().skills()[&(notype_core::code('л') as u32)].n,
+-        load(&db, 1).unwrap().skills[&(octotype_core::code('л') as u32)].n,
++        load(&db, 1).unwrap().skills()[&(octotype_core::code('л') as u32)].n,
          1
      );
      drop(db);

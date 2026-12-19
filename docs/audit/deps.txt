@@ -1,5 +1,5 @@
-corpus-compiler v0.1.0 (/workspace/NoType/tools/corpus-compiler)
-└── vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core)
+corpus-compiler v0.1.0 (/workspace/OctoType/tools/corpus-compiler)
+└── vektortype-core v0.1.0 (/workspace/OctoType/crates/vektortype-core)
     ├── memmap2 v0.9.12
     │   └── libc v0.2.191
     └── serde v1.0.230
@@ -65,9 +65,9 @@ corpus-compiler v0.1.0 (/workspace/NoType/tools/corpus-compiler)
         └── walkdir v2.5.1
             └── same-file v1.0.6
 
-vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core) (*)
+vektortype-core v0.1.0 (/workspace/OctoType/crates/vektortype-core) (*)
 
-vektortype-desktop v0.2.0 (/workspace/NoType/crates/vektortype-desktop)
+vektortype-desktop v0.2.0 (/workspace/OctoType/crates/vektortype-desktop)
 ├── gtk4 v0.10.3
 │   ├── cairo-rs v0.21.5
 │   │   ├── bitflags v2.13.2
@@ -253,8 +253,8 @@ vektortype-desktop v0.2.0 (/workspace/NoType/crates/vektortype-desktop)
 │   │   └── winnow v1.0.5
 │   ├── toml_writer v1.2.0+spec-1.1.0
 │   └── winnow v0.7.15
-├── vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core) (*)
-└── vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage)
+├── vektortype-core v0.1.0 (/workspace/OctoType/crates/vektortype-core) (*)
+└── vektortype-storage v0.1.0 (/workspace/OctoType/crates/vektortype-storage)
     ├── rusqlite v0.37.0
     │   ├── bitflags v2.13.2
     │   ├── fallible-iterator v0.3.0
@@ -269,6 +269,6 @@ vektortype-desktop v0.2.0 (/workspace/NoType/crates/vektortype-desktop)
     │   └── smallvec v1.16.6
     ├── serde v1.0.230 (*)
     ├── serde_json v1.0.157 (*)
-    └── vektortype-core v0.1.0 (/workspace/NoType/crates/vektortype-core) (*)
+    └── vektortype-core v0.1.0 (/workspace/OctoType/crates/vektortype-core) (*)
 
-vektortype-storage v0.1.0 (/workspace/NoType/crates/vektortype-storage) (*)
+vektortype-storage v0.1.0 (/workspace/OctoType/crates/vektortype-storage) (*)

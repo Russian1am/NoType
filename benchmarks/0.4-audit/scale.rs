@@ -1,4 +1,4 @@
-use notype_core::{
+use octotype_core::{
     adaptive::Selector,
     corpus::Corpus,
     grams,
@@ -54,9 +54,9 @@ fn main() {
     }
     let src = std::fs::read_to_string("assets/corpus/source/ru.txt").unwrap();
     series("compile", 20, || {
-        black_box(notype_core::corpus::compile(&src, true).unwrap());
+        black_box(octotype_core::corpus::compile(&src, true).unwrap());
     });
-    let db = notype_storage::open(Path::new(":memory:"), false).unwrap();
+    let db = octotype_storage::open(Path::new(":memory:"), false).unwrap();
     let errors = serde_json::to_string(&(0..4096).step_by(2).collect::<Vec<_>>()).unwrap();
     db.execute("INSERT INTO profiles VALUES(1)", []).unwrap();
     for i in 1..=30 {
@@ -68,7 +68,7 @@ fn main() {
         .unwrap();
     }
     series("history", 100, || {
-        let rows = notype_storage::runs(&db, i64::MAX).unwrap();
+        let rows = octotype_storage::runs(&db, i64::MAX).unwrap();
         assert_eq!(rows.len(), 30);
         black_box(rows);
     });

@@ -7,15 +7,15 @@ if [[ ${1:-} != --isolated ]]; then exec xvfb-run -a "$PWD/tests/features.sh" --
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export XDG_CONFIG_HOME=$tmp/config XDG_DATA_HOME=$tmp/data XDG_CACHE_HOME=$tmp/cache XDG_STATE_HOME=$tmp/state GTK_A11Y=none GDK_BACKEND=x11
-mkdir -p $tmp/config/notype
-cfg="$tmp/config/notype/config.toml"
-db="$tmp/data/notype/notype.db"
+mkdir -p $tmp/config/octotype
+cfg="$tmp/config/octotype/config.toml"
+db="$tmp/data/octotype/octotype.db"
 echo 'ru=false' >"$cfg"
 findwin(){ timeout 6 xdotool search --onlyvisible --sync --name "^${1}$" |tail -1; }
 click(){ xdotool mousemove --window "$1" "$2" "$3" click 1; sleep .38; }
 ./run.sh &
 pid=$!
-w=$(findwin NoType)
+w=$(findwin OctoType)
 xdotool windowfocus --sync "$w"
 complete_onboarding
 sleep .35
@@ -77,7 +77,7 @@ xdotool windowfocus "$w" type 'start'
 sleep .45
 check_pos
 # Switching modes replaces the lower row. Edit the word count in place.
-click "$w" 370 110
+click "$w" 395 110
 click "$w" 798 183
 click "$w" 810 295
 xdotool key ctrl+a type 8
@@ -94,22 +94,22 @@ target(){
 weak=$(target)
 [[ $(wc -w <<<"$weak") == 8 && "$weak" != *,* ]]
 # The previous Free Practice punctuation and unlimited buffer survive.
-click "$w" 180 110
+click "$w" 220 110
 free=$(target)
 [[ $(wc -w <<<"$free") == 60 && "$free" == *,* ]]
-click "$w" 370 110
+click "$w" 395 110
 xdotool key alt+F4
 wait "$pid"
 ./run.sh &
 pid=$!
-w=$(findwin NoType)
+w=$(findwin OctoType)
 xdotool windowfocus --sync "$w"
 sleep .35
 weak=$(target)
 [[ $(wc -w <<<"$weak") == 8 && "$weak" != *,* ]]
 grep -m1 '^keyboard =' "$cfg" | grep -q true
 # The exam strip switches between seconds and words without opening F2.
-click "$w" 275 110
+click "$w" 315 110
 click "$w" 250 183
 click "$w" 430 183
 grep -q '^seconds = 30$' "$cfg"

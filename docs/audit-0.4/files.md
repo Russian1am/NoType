@@ -21,8 +21,8 @@
 |`assets/corpus/full/ru.sentences`|Назначение, формат, загрузчик и тесты данных|—|
 |`assets/corpus/source/en.txt`|Назначение, формат, загрузчик и тесты данных|—|
 |`assets/corpus/source/ru.txt`|Назначение, формат, загрузчик и тесты данных|—|
-|`assets/icons/io.github.Russian1am.NoType.svg`|Ресурс, наличие и назначение|—|
-|`assets/io.github.Russian1am.NoType.desktop`|Ресурс, наличие и назначение|—|
+|`assets/icons/io.github.Russian1am.OctoType.svg`|Ресурс, наличие и назначение|—|
+|`assets/io.github.Russian1am.OctoType.desktop`|Ресурс, наличие и назначение|—|
 |`benchmark.sh`|Сценарий, аргументы, окружение|—|
 |`benchmarks/0.3.0/after.csv`|Архив прошлых версий|—|
 |`benchmarks/0.3.0/before.csv`|Архив прошлых версий|—|
@@ -73,38 +73,38 @@
 |`benchmarks/v0.2.csv`|Архив прошлых версий|—|
 |`benchmarks/window.tsv`|Архив прошлых версий|—|
 |`build.sh`|Сценарий, аргументы, окружение|—|
-|`crates/notype-core/Cargo.toml`|Сборка и зависимости|—|
-|`crates/notype-core/benches/selection.rs`|Весь модуль, операции и проверки|1 → 1|
-|`crates/notype-core/src/adaptive.rs`|Весь модуль, операции и проверки|7 → 7|
-|`crates/notype-core/src/corpus.rs`|Весь модуль, операции и проверки|12 → 12|
-|`crates/notype-core/src/full.rs`|Весь модуль, операции и проверки|5 → 5|
-|`crates/notype-core/src/learner.rs`|Весь модуль, операции и проверки|12 → 21|
-|`crates/notype-core/src/lib.rs`|Весь модуль, операции и проверки|5 → 5|
-|`crates/notype-core/src/segments.rs`|Весь модуль, операции и проверки|2 → 2|
-|`crates/notype-core/src/typing.rs`|Весь модуль, операции и проверки|18 → 18|
-|`crates/notype-core/tests/practice.rs`|Весь модуль, операции и проверки|8 → 8|
-|`crates/notype-desktop/Cargo.toml`|Сборка и зависимости|—|
-|`crates/notype-desktop/src/area.rs`|Весь модуль, операции и проверки|15 → 15|
-|`crates/notype-desktop/src/benchmark.rs`|Весь модуль, операции и проверки|3 → 3|
-|`crates/notype-desktop/src/config.rs`|Весь модуль, операции и проверки|14 → 14|
-|`crates/notype-desktop/src/controls.rs`|Весь модуль, операции и проверки|5 → 6|
-|`crates/notype-desktop/src/history.rs`|Весь модуль, операции и проверки|2 → 4|
-|`crates/notype-desktop/src/lesson.rs`|Весь модуль, операции и проверки|9 → 9|
-|`crates/notype-desktop/src/main.rs`|Весь модуль, операции и проверки|18 → 20|
-|`crates/notype-desktop/src/options.rs`|Весь модуль, операции и проверки|1 → 1|
-|`crates/notype-desktop/src/palette.rs`|Весь модуль, операции и проверки|9 → 9|
-|`crates/notype-desktop/src/reset.rs`|Весь модуль, операции и проверки|3 → 3|
-|`crates/notype-desktop/src/theme.css`|Стили и подстановки палитры|—|
-|`crates/notype-desktop/src/toolbar.rs`|Весь модуль, операции и проверки|7 → 7|
-|`crates/notype-desktop/src/ui.rs`|Весь модуль, операции и проверки|12 → 12|
-|`crates/notype-storage/Cargo.toml`|Сборка и зависимости|—|
-|`crates/notype-storage/examples/measure.rs`|Весь модуль, операции и проверки|2 → 2|
-|`crates/notype-storage/src/lib.rs`|Весь модуль, операции и проверки|24 → 24|
-|`crates/notype-storage/src/resume.sql`|DDL, связи, индексы, версия|—|
-|`crates/notype-storage/src/runs.rs`|Весь модуль, операции и проверки|4 → 7|
-|`crates/notype-storage/src/runs.sql`|DDL, связи, индексы, версия|—|
-|`crates/notype-storage/src/schema.sql`|DDL, связи, индексы, версия|—|
-|`crates/notype-storage/tests/storage.rs`|Весь модуль, операции и проверки|7 → 7|
+|`crates/octotype-core/Cargo.toml`|Сборка и зависимости|—|
+|`crates/octotype-core/benches/selection.rs`|Весь модуль, операции и проверки|1 → 1|
+|`crates/octotype-core/src/adaptive.rs`|Весь модуль, операции и проверки|7 → 7|
+|`crates/octotype-core/src/corpus.rs`|Весь модуль, операции и проверки|12 → 12|
+|`crates/octotype-core/src/full.rs`|Весь модуль, операции и проверки|5 → 5|
+|`crates/octotype-core/src/learner.rs`|Весь модуль, операции и проверки|12 → 21|
+|`crates/octotype-core/src/lib.rs`|Весь модуль, операции и проверки|5 → 5|
+|`crates/octotype-core/src/segments.rs`|Весь модуль, операции и проверки|2 → 2|
+|`crates/octotype-core/src/typing.rs`|Весь модуль, операции и проверки|18 → 18|
+|`crates/octotype-core/tests/practice.rs`|Весь модуль, операции и проверки|8 → 8|
+|`crates/octotype-desktop/Cargo.toml`|Сборка и зависимости|—|
+|`crates/octotype-desktop/src/area.rs`|Весь модуль, операции и проверки|15 → 15|
+|`crates/octotype-desktop/src/benchmark.rs`|Весь модуль, операции и проверки|3 → 3|
+|`crates/octotype-desktop/src/config.rs`|Весь модуль, операции и проверки|14 → 14|
+|`crates/octotype-desktop/src/controls.rs`|Весь модуль, операции и проверки|5 → 6|
+|`crates/octotype-desktop/src/history.rs`|Весь модуль, операции и проверки|2 → 4|
+|`crates/octotype-desktop/src/lesson.rs`|Весь модуль, операции и проверки|9 → 9|
+|`crates/octotype-desktop/src/main.rs`|Весь модуль, операции и проверки|18 → 20|
+|`crates/octotype-desktop/src/options.rs`|Весь модуль, операции и проверки|1 → 1|
+|`crates/octotype-desktop/src/palette.rs`|Весь модуль, операции и проверки|9 → 9|
+|`crates/octotype-desktop/src/reset.rs`|Весь модуль, операции и проверки|3 → 3|
+|`crates/octotype-desktop/src/theme.css`|Стили и подстановки палитры|—|
+|`crates/octotype-desktop/src/toolbar.rs`|Весь модуль, операции и проверки|7 → 7|
+|`crates/octotype-desktop/src/ui.rs`|Весь модуль, операции и проверки|12 → 12|
+|`crates/octotype-storage/Cargo.toml`|Сборка и зависимости|—|
+|`crates/octotype-storage/examples/measure.rs`|Весь модуль, операции и проверки|2 → 2|
+|`crates/octotype-storage/src/lib.rs`|Весь модуль, операции и проверки|24 → 24|
+|`crates/octotype-storage/src/resume.sql`|DDL, связи, индексы, версия|—|
+|`crates/octotype-storage/src/runs.rs`|Весь модуль, операции и проверки|4 → 7|
+|`crates/octotype-storage/src/runs.sql`|DDL, связи, индексы, версия|—|
+|`crates/octotype-storage/src/schema.sql`|DDL, связи, индексы, версия|—|
+|`crates/octotype-storage/tests/storage.rs`|Весь модуль, операции и проверки|7 → 7|
 |`docs/ALGORITHMS.md`|Описание и соответствие интерфейсам|—|
 |`docs/ARCHITECTURE.md`|Описание и соответствие интерфейсам|—|
 |`docs/AUDIT.md`|Описание и соответствие интерфейсам|—|
