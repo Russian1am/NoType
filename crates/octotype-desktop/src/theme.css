@@ -91,3 +91,7 @@ scale slider, switch slider {background:@foreground@;border:1px solid @border@;b
 scrollbar, scrollbar trough {background:transparent;border:none;}
 scrollbar slider {background:alpha(@muted@,0.45);border-radius:8px;border:none;min-width:5px;min-height:5px;}
 scrollbar slider:hover {background:@accent@;}
+.audioTitle {font-size:23px;font-weight:600;color:@accent@;}
+.audioHint {font:20px monospace;color:@accent@;}
+.hotkey {font:bold 13px monospace;background:@key@;color:@foreground@;border:1px solid @border@;border-bottom-width:2px;border-radius:6px;padding:4px 8px;}
+.transfer {background:@panel@;border:1px solid @border@;border-radius:12px;padding:10px 16px;}

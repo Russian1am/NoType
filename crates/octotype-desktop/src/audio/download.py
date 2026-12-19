@@ -37,6 +37,10 @@ def packages(manifest, language):
         raise ValueError('Audio requires CPython 3.10–3.13 on Linux x86_64 or aarch64')
     if language == 'en':
         wheels['dizione.zip'] = manifest['wheels']['dizione.zip']
+    else:
+        if sys.version_info < (3, 11):
+            raise ValueError('Russian voice requires Python 3.11–3.13')
+        wheels.update((k, v) for k, v in manifest['wheels'].items() if k.startswith('tiny_voca_ru-'))
     return wheels
 
 
@@ -106,6 +110,9 @@ class Transfer:
                         os.fsync(out.fileno())
                 continue
             except urllib.error.HTTPError as error:
+                if error.code == 404 and '/resolve/main/onnx/' in url:
+                    url = url.replace('/resolve/main/onnx/', '/resolve/main/')
+                    continue
                 if error.code == 416 and offset:
                     path.unlink()
                     self.status('Range refused · restarting this file')
@@ -141,7 +148,29 @@ class Store:
             if path.exists():
                 shutil.rmtree(path)
 
-    def install(self, emit, stop, probe):
+    def import_archive(self, archive, transfer):
+        # Accept both the original directory layout and flat voice archives.
+        # Never use an archive member name as the output path.
+        with zipfile.ZipFile(archive) as z:
+            for name, spec in self.specs.items():
+                transfer.check()
+                dest = self.partial / name
+                if verify(dest, spec):
+                    continue
+                candidates = [i for i in z.infolist() if Path(i.filename).name == dest.name
+                              and i.file_size == spec[1]]
+                if len(candidates) != 1:
+                    raise ValueError(f'Wrong voice archive or missing file: {dest.name}')
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with z.open(candidates[0]) as src, dest.open('wb') as out:
+                    while data := src.read(65536):
+                        transfer.check()
+                        out.write(data)
+                if not verify(dest, spec):
+                    dest.unlink()
+                    raise ValueError(f'Archive checksum mismatch: {dest.name}')
+
+    def install(self, emit, stop, probe, archive=None):
         if not self.specs:
             raise ValueError('Missing verified voice manifest')
         t = Transfer(emit, stop)
@@ -153,6 +182,9 @@ class Store:
                       if (self.partial / k).is_file() else 0)) for k, spec in files.items())
         if shutil.disk_usage(self.partial).free < missing + 160 * 1024**2:
             raise OSError('Not enough disk space · free at least 225 MB')
+        if archive:
+            t.status('Importing ZIP')
+            self.import_archive(archive, t)
         for k, spec in files.items():
             t.fetch(self.partial / k, spec)
         t.check()
@@ -163,9 +195,10 @@ class Store:
         t.check()
         self.partial.rename(self.live)
 
-    def unpack(self, folder, stop):
+    def unpack(self, folder, stop, checking=False):
         libs = folder / 'lib'
-        if libs.exists():
+        expected = set()
+        if libs.exists() and not checking:
             shutil.rmtree(libs)
         for k in self.wheels:
             with zipfile.ZipFile(folder / k) as z:
@@ -181,11 +214,27 @@ class Store:
                     else:
                         rel = name
                     out = libs / rel
+                    if checking:
+                        expected.add(out)
+                        if out.is_symlink() or not out.is_file():
+                            raise ValueError('Missing runtime file · remove and reinstall')
+                        with z.open(name) as src, out.open('rb') as installed:
+                            while chunk := src.read(131072):
+                                if installed.read(len(chunk)) != chunk:
+                                    raise ValueError('Damaged runtime · remove and reinstall')
+                            if installed.read(1):
+                                raise ValueError('Damaged runtime · remove and reinstall')
+                        continue
                     out.parent.mkdir(parents=True, exist_ok=True)
                     with z.open(name) as src, out.open('wb') as dest:
                         shutil.copyfileobj(src, dest)
+
+        if checking and (libs.is_symlink() or any(
+                f.is_symlink() or (f.is_file() and f not in expected) for f in libs.rglob('*'))):
+            raise ValueError('Unexpected runtime files · remove and reinstall')
 
     def validate(self):
         for name, spec in {**self.specs, **self.wheels}.items():
             if not verify(self.live / name, spec):
                 raise ValueError('Damaged installation · remove and download again')
+        self.unpack(self.live, threading.Event(), checking=True)

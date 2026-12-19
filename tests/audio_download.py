@@ -56,6 +56,26 @@ class TransferTest(unittest.TestCase):
         self.assertEqual(self.fetch(Response(self.data)), 'bytes=19-')
         self.assertEqual(self.path.read_bytes(), self.data)
 
+    def test_offline_retry_preserves_bytes(self):
+        self.path.write_bytes(self.data[:19])
+        status = []
+        size = len(self.data)
+        resume = Response(self.data[19:], f'bytes 19-{size-1}/{size}')
+        with patch('urllib.request.urlopen', side_effect=[ConnectionError(), resume]), \
+                patch.object(self.stop, 'wait', return_value=False) as waiting:
+            transfer = Transfer(lambda event, **info: status.append(info), self.stop)
+            transfer.fetch(self.path, self.spec)
+        waiting.assert_called_once_with(1)
+        self.assertEqual(status[0]['state'], 'Waiting for connection')
+        self.assertEqual(status[0]['done'], 19)
+        self.assertEqual(self.data, self.path.read_bytes())
+
+    def test_manual_pause_does_not_contact_server(self):
+        self.stop.set()
+        with patch('urllib.request.urlopen') as request, self.assertRaises(Interrupted):
+            Transfer(lambda *args, **kwargs: None, self.stop).fetch(self.path, self.spec)
+        request.assert_not_called()
+
     def test_wrong_range_preserves_partial(self):
         self.path.write_bytes(self.data[:19])
         with self.assertRaisesRegex(ValueError, 'invalid byte range'):

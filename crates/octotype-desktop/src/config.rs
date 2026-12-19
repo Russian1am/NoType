@@ -86,6 +86,7 @@ pub struct ExamSettings {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    pub audio: crate::dictation::Settings,
     pub opponent_wpm: u32,
     pub race: Option<TrainingSettings>,
     pub ru: bool,
@@ -127,6 +128,7 @@ fn default_wpm() -> u32 {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            audio: Default::default(),
             opponent_wpm: default_wpm(),
             race: None,
             ru: true,
@@ -216,6 +218,7 @@ impl Config {
         }
         let mut c: Self = toml::from_str(&fs::read_to_string(path)?)?;
         c.english = true;
+        c.audio.normalize();
         c.opponent_wpm = c.opponent_wpm.clamp(race::MIN_WPM, race::MAX_WPM);
         c.mode = c.mode.min(Mode::Race as usize);
         c.words = c.words.clamp(1, 300);

@@ -1,5 +1,6 @@
 mod benchmark;
 mod controls;
+mod dictation;
 mod exercise;
 mod flow;
 mod game;
@@ -51,6 +52,8 @@ fn latin_and_cyrillic() {
     );
 }
 struct Practice {
+    audio: std::cell::OnceCell<Rc<dictation::Audio>>,
+    surface: gtk::Overlay,
     stack: gtk::Stack,
     intro: RefCell<Option<Rc<onboarding::Intro>>>,
     coaches: RefCell<[Option<rhythm::Coach>; 2]>,
@@ -366,7 +369,9 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     stack.set_hhomogeneous(false);
     stack.set_vhomogeneous(false);
     stack.add_named(&surface, Some("practice"));
-    win.set_child(Some(&stack));
+    let shell = gtk::Overlay::new();
+    shell.set_child(Some(&stack));
+    win.set_child(Some(&shell));
     let tips = Panel::new(Horizontal, 0);
     tips.set_valign(gtk::Align::Start);
     tips.set_halign(gtk::Align::Center);
@@ -477,6 +482,8 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
         keyboard_reveal.clone().upcast(),
     ];
     let p = Rc::new(Practice {
+        audio: Default::default(),
+        surface: shell,
         stack,
         intro: Default::default(),
         coaches: RefCell::new(coaches),
@@ -579,6 +586,11 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
                     },
                 );
             }
+            if let Some(audio) = p.audio.get()
+                && p.stack.visible_child_name().as_deref() == Some("audio")
+            {
+                return audio.key(k, id, mods, false);
+            }
             if !p.available() && p.area.has_focus() && k.to_unicode().is_some() {
                 held.borrow_mut().insert(id);
             } else if p.available() && !held.borrow().is_empty() && held.borrow().contains(&id) {
@@ -631,6 +643,12 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
                         ..Default::default()
                     },
                 );
+                return;
+            }
+            if let Some(audio) = p.audio.get()
+                && p.stack.visible_child_name().as_deref() == Some("audio")
+            {
+                let _ = audio.key(k, id, m, true);
                 return;
             }
             if !held.borrow_mut().remove(&id) {
@@ -713,6 +731,9 @@ fn run(mut config: Config, start: Instant, bench: bool) -> Result<()> {
     }
     main.run();
     watch.remove();
+    if let Some(a) = p.audio.get() {
+        a.shutdown()
+    }
     p.worker.borrow_mut().as_mut().unwrap().begin_shutdown();
     if let Some(i) = p.intro.borrow().as_ref() {
         i.checkpoint(&p, true);

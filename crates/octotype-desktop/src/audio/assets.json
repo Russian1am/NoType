@@ -131,6 +131,28 @@
       "https://files.pythonhosted.org/packages/f2/2b/b57c8a2466a3126dbe0a792f56ad7290949b02f47b86216cd47d857e4b77/onnxruntime-1.23.2-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
       17382518,
       "8bace4e0d46480fbeeb7bbe1ffe1f080e6663a42d1086ff95c1551f2d39e7872"
+    ],
+    "tiny_voca_ru-0.2.3-py3-none-any.whl": [
+      "https://files.pythonhosted.org/packages/75/61/614fef11ee99d5693d709f5f0044d388a786fea7b255390c6e1e3e5a8a0f/tiny_voca_ru-0.2.3-py3-none-any.whl",
+      2141980,
+      "d4ccb9bee32ef77a90bcc87ccbb8ea1feb827349b48623545d496216163349c2"
+    ]
+  },
+  "ru": {
+    "onnx/model.json": [
+      "https://huggingface.co/vlapky/tiny-voca-ru/resolve/main/onnx/model.json",
+      928,
+      "7d2e5e81352cc4bf84dad569dc52ce5d1e444e3010685564bdb68b38c68d5ee7"
+    ],
+    "onnx/model.onnx": [
+      "https://huggingface.co/vlapky/tiny-voca-ru/resolve/main/onnx/model.onnx",
+      21398935,
+      "52427c7cba5cd0ae92634d93fd52ed7fb42935617bb3393f0d89a9d069210f42"
+    ],
+    "onnx/omograph.onnx": [
+      "https://huggingface.co/vlapky/tiny-voca-ru/resolve/main/onnx/omograph.onnx",
+      10517401,
+      "420bb1c83a5c3b5de01692fc7f73be333c6ffb181c30fe32b42294ebaa205b7d"
     ]
   }
 }

@@ -1,5 +1,6 @@
 """One local voice per worker. No network operations during inference."""
 import ctypes as ct
+import urllib.error
 import json
 import os
 import sys
@@ -13,15 +14,13 @@ import queue
 from concurrent.futures import ThreadPoolExecutor
 
 
-class English:
+class Voice:
     def __init__(self, path):
         global np
         sys.path.insert(0, str(path / 'lib'))
-        os.environ['DIZIONE_DATA'] = str(path / 'phonemizer')
         import numpy as np
-        import dizione
         import onnxruntime as ort
-        self.frontend = dizione.phonemize
+        self.frontend = self.prepare(path)
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
@@ -29,7 +28,7 @@ class English:
         options.add_session_config_entry('session.intra_op.allow_spinning', '0')
         self.session = ort.InferenceSession(str(path / 'onnx/model.onnx'),
             sess_options=options, providers=['CPUExecutionProvider'])
-        self.say('Ready', 0, 100)
+        self.say(self.probe, 0, 100)
 
     def say(self, text, voice, speed):
         phones = self.frontend(text.strip() + '.')
@@ -46,7 +45,32 @@ class English:
         return (samples * min(32767, 32000/peak)).astype(np.int16)
 
 
-VOICES = {'en': English}
+class English(Voice):
+    probe = 'Ready'
+
+    @staticmethod
+    def prepare(path):
+        os.environ['DIZIONE_DATA'] = str(path / 'phonemizer')
+        import dizione
+        return dizione.phonemize
+
+
+class Russian(Voice):
+    probe = 'старый замок'
+
+    @staticmethod
+    def prepare(path):
+        from tiny_voca_ru.frontend import phonemize, SYMBOLS
+        from tiny_voca_ru.frontend.stress import FullStress
+        meta = json.loads((path / 'onnx/model.json').read_text(encoding='utf-8'))
+        if list(SYMBOLS) != meta['symbols'] or meta['sample_rate'] != 24000 or meta['voices'] != ['F','M']:
+            raise ValueError('Incompatible Russian voice')
+        stress = FullStress(model_path=path / 'onnx/omograph.onnx', local_files_only=True)
+        return lambda text: phonemize(text, stress=stress)
+
+
+VOICES = {'en': English, 'ru': Russian}
+IDLE_SECONDS = 300
 
 
 class Spec(ct.Structure):
@@ -149,6 +173,7 @@ class Pipeline:
         self.review = False
         self.started = False
         self.failed = False
+        self.suspended = False
         self.last = 0.
 
     def configure(self, msg):
@@ -169,6 +194,7 @@ class Pipeline:
             if done != self.current:
                 raise ValueError('Out of order fragment')
             self.player.stop()
+            self.last = 0.
             if msg['mistake']:
                 if not self.review:
                     self.errors[done] = self.ready[done]
@@ -213,7 +239,7 @@ class Pipeline:
                 self.ready[self.index] = (pcm, self.speed, self.speaker)
                 self.emit('generated', index=self.index, round=self.round, version=self.version,
                           ms=int((time.monotonic()-self.begin)*1000), cache=self.memory())
-        if self.failed or not self.plan:
+        if self.failed or self.suspended or not self.plan:
             return
         self.player.pump()
         if self.current is None:
@@ -235,6 +261,39 @@ class Pipeline:
             self.last = now if active else 0.
 
 
+def unload(pipe):
+    """Replace the Python runtime, retaining only non-regenerable recordings.
+
+    In particular, ORT arenas and the phonemizer's global dictionaries can
+    outlive a session object. Linux keeps this anonymous descriptor across
+    exec, and closes it automatically if the parent exits.
+    """
+    pipe.player.close()
+    with os.fdopen(os.memfd_create('octotype-clips'), 'wb') as f:
+        os.set_inheritable(f.fileno(), True)
+        clips = [(True, key, value) for key, value in pipe.errors.items()]
+        if not pipe.review and pipe.current is not None:
+            clips.append((False, pipe.current, pipe.ready[pipe.current]))
+        entries = [(bad, key, rate, voice, len(pcm))
+                   for bad, key, (pcm, rate, voice) in clips]
+        meta = [pipe.round, pipe.review, pipe.current, pipe.started, entries]
+        f.write(json.dumps(meta).encode() + b'\n')
+        for _, _, (pcm, _, _) in clips:
+            f.write(pcm.tobytes())
+        f.seek(0)
+        # Reuse the embedded worker and manifest, replacing any previous fd.
+        args = sys.orig_argv[:sys.orig_argv.index('-c') + 5]
+        os.execv(sys.executable, [sys.executable, *args[1:], str(f.fileno())])
+
+
+def restore(pipe, f):
+    pipe.round, pipe.review, pipe.current, pipe.started, entries = json.loads(f.readline())
+    for bad, key, rate, voice, samples in entries:
+        data = np.frombuffer(f.read(2*samples), dtype=np.int16, count=samples)
+        cache = pipe.errors if bad else pipe.ready
+        cache[key] = (data, rate, voice)
+
+
 def serve(root, manifest, language):
     events = queue.Queue()
     def read():
@@ -253,6 +312,14 @@ def serve(root, manifest, language):
     root.mkdir(exist_ok=True, parents=True, mode=0o700)
     store = Store(root, manifest, language)
     factory = VOICES[language]
+
+    def state():
+        files = {**store.wheels, **store.specs}
+        total = sum(v[1] for v in files.values())
+        saved = sum(min((store.partial / k).stat().st_size, spec[1])
+                    for k, spec in files.items() if (store.partial / k).is_file())
+        emit('state', state=store.state(), total=total, done=saved)
+
     stop = threading.Event()
     pool = ThreadPoolExecutor(max_workers=1)
     pipe = Pipeline(emit, pool)
@@ -260,14 +327,14 @@ def serve(root, manifest, language):
     job = None
     action = None
     last_use = time.monotonic()
-    idle_seconds = 300
 
-    def load(install):
+
+    def load(install, archive):
         started = time.monotonic()
         if install:
             # Warm-up runs against the staging folder before publication.
             voices = []
-            store.install(progress, stop, lambda path: voices.append(factory(path)))
+            store.install(progress, stop, lambda path: voices.append(factory(path)), archive)
             voice = voices.pop()
             sys.path.insert(0, str(store.live / 'lib'))
             os.environ['DIZIONE_DATA'] = str(store.live / 'phonemizer')
@@ -276,7 +343,11 @@ def serve(root, manifest, language):
             voice = factory(store.live)
         return voice, int((time.monotonic()-started)*1000)
 
-    events.put({'cmd':'init'})
+    snapshot = os.fdopen(int(sys.argv[4]), 'rb') if len(sys.argv) > 4 else None
+    if snapshot:
+        emit('unloaded')
+    else:
+        events.put({'cmd':'init'})
     while True:
         try:
             if job and job.done() and events.empty():
@@ -284,22 +355,32 @@ def serve(root, manifest, language):
                 if not action:
                     pipe.voice, latency = done.result()
                     last_use = time.monotonic()
+                    if snapshot:
+                        restore(pipe, snapshot)
+                        snapshot.close()
+                        snapshot = None
+                    pipe.suspended = False
                     emit('ready', ms=latency)
+                del done
             if action and not job and not pipe.future:
                 op, action = action, None
+                if op == 'suspend':
+                    unload(pipe)
                 if op == 'delete' or op == 'cancel' and not store.live.is_dir():
                     pipe.reset()
                     pipe.player.close()
                     pipe.voice = None
                     store.remove(op == 'cancel')
-                emit('state', state=store.state())
-                if op == 'delete' or store.live.is_dir() and not pipe.voice:
+                if store.live.is_dir() and not pipe.voice:
+                    events.put({'cmd':'init'})
+                else:
+                    state()
+                if op == 'delete':
                     break
             try:
-                busy = pipe.plan and not pipe.failed or pipe.future
-                if not busy and not job and pipe.voice and time.monotonic()-last_use >= idle_seconds:
-                    emit('unloaded')
-                    break
+                busy = pipe.plan and not pipe.failed and not pipe.suspended or pipe.future
+                if not pipe.plan and not busy and not job and pipe.voice and time.monotonic()-last_use >= IDLE_SECONDS:
+                    unload(pipe)
                 msg = events.get(timeout=.009 if busy else (.08 if job else 1.))
             except queue.Empty:
                 pipe.tick()
@@ -317,22 +398,38 @@ def serve(root, manifest, language):
                 elif store.live.is_dir() or cmd == 'download':
                     stop.clear()
                     emit('state', state='Loading' if store.live.is_dir() else 'Preparing')
-                    job = pool.submit(load, not store.live.is_dir())
+                    job = pool.submit(load, not store.live.is_dir(), msg.get('archive'))
                 else:
-                    emit('state', state=store.state())
+                    state()
+            elif cmd == 'suspend':
+                pipe.suspended = True
+                pipe.player.close()
+                action = cmd
+                stop.set()
+            elif cmd in ('pause','cancel') and pipe.voice:
+                emit('ready', ms=0)
             elif cmd in ('pause','delete','cancel'):
                 action = cmd
                 stop.set()
                 pipe.reset()
             elif cmd == 'reset':
+                if snapshot:
+                    snapshot.close()
+                    snapshot = None
                 pipe.reset()
                 pipe.player.close()
             elif cmd == 'plan':
                 pipe.configure(msg)
+            elif cmd == 'retry':
+                pipe.failed = False
+                if pipe.current is not None:
+                    pipe.play(pipe.current, True)
             elif cmd == 'replay' and pipe.current is not None:
                 pipe.play(pipe.current, True)
             elif cmd == 'volume':
                 pipe.player.volume = msg['value']/100
+                if pipe.player.clip is None:
+                    pipe.player.gain = pipe.player.volume
             elif cmd == 'focus':
                 p = pipe.player
                 p.paused = not msg['value']
@@ -340,13 +437,16 @@ def serve(root, manifest, language):
                     p.sdl.SDL_PauseAudioDevice(p.dev, int(p.paused))
             pipe.tick()
         except Interrupted:
-            emit('state', state=store.state())
+            state()
         except Exception as error:
             if action and not job:
                 action = None
             pipe.failed = True
             pipe.player.stop()
-            emit('error', text=str(error)[:200], installed=store.live.is_dir())
+            message = str(error)[:200]
+            if isinstance(error, urllib.error.HTTPError):
+                message = f'Download refused (HTTP {error.code}) · Retry or import the model ZIP'
+            emit('error', text=message, installed=store.live.is_dir())
     stop.set()
     pipe.player.close()
     pool.shutdown(wait=False, cancel_futures=True)

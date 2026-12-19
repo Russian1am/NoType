@@ -101,17 +101,18 @@ pub fn header(
     head
 }
 
-fn item(name: &str, mode: Option<Mode>, p: &Rc<Practice>) -> gtk::Button {
+fn item(name: &str, mode: Option<Mode>, p: &Rc<Practice>, listening: bool) -> gtk::Button {
     let b = button("");
     b.add_css_class("tool");
     if let Some(mode) = mode {
         b.set_label(name);
-        if p.mode() == mode {
+        if !listening && p.mode() == mode {
             b.add_css_class("selected");
         }
         let weak = Rc::downgrade(p);
         b.connect_clicked(move |_| {
             if let Some(p) = weak.upgrade() {
+                p.exit_audio();
                 p.close_panel();
                 if p.mode() != mode {
                     let mut c = p.config.borrow().clone();
@@ -122,6 +123,20 @@ fn item(name: &str, mode: Option<Mode>, p: &Rc<Practice>) -> gtk::Button {
                         p.update(c);
                     }
                 }
+            }
+        });
+    } else if name == "Audio" {
+        b.set_label(name);
+        b.set_tooltip_text(Some("Type by ear"));
+        if listening {
+            b.add_css_class("selected")
+        }
+        let weak = Rc::downgrade(p);
+        b.connect_clicked(move |_| {
+            if let Some(p) = weak.upgrade()
+                && !listening
+            {
+                p.listen()
             }
         });
     } else {
@@ -156,13 +171,18 @@ pub(super) fn strip() -> Panel {
 }
 
 pub fn deck(p: &Rc<Practice>) -> Panel {
+    make_deck(p, false)
+}
+pub fn make_deck(p: &Rc<Practice>, listening: bool) -> Panel {
     let deck = strip();
     let more = gtk::MenuButton::builder().label("More").build();
     let pop = gtk::Popover::new();
     let list = Panel::new(Vertical, 4);
     pop.set_child(Some(&list));
     more.set_popover(Some(&pop));
-    restore_focus(p, &pop);
+    if !listening {
+        restore_focus(p, &pop);
+    }
     let mut pairs = Vec::new();
     for (name, mode) in [
         ("Free Practice", Some(Mode::Practice)),
@@ -173,8 +193,8 @@ pub fn deck(p: &Rc<Practice>) -> Panel {
         ("Audio", None),
         ("Zero-to-Hero", None),
     ] {
-        let main = item(name, mode, p);
-        let overflow = item(name, mode, p);
+        let main = item(name, mode, p, listening);
+        let overflow = item(name, mode, p, listening);
         let weak = pop.downgrade();
         overflow.connect_clicked(move |_| {
             if let Some(pop) = weak.upgrade() {
@@ -186,7 +206,7 @@ pub fn deck(p: &Rc<Practice>) -> Panel {
         pairs.push((main, overflow));
     }
     deck.append(&more);
-    let games = item("Games ▾", None, p);
+    let games = item("Games ▾", None, p, listening);
     deck.append(&games);
     let widths: Vec<_> = pairs
         .iter()
@@ -194,7 +214,7 @@ pub fn deck(p: &Rc<Practice>) -> Panel {
         .collect();
     let fixed = games.measure(Horizontal, -1).1 + 84;
     let menu = more.measure(Horizontal, -1).1 + 4;
-    on_width(p, &deck, move |width| {
+    let resize = move |width| {
         let mut free = width - fixed;
         let overflow = widths.iter().sum::<i32>() > free;
         if overflow {
@@ -213,7 +233,12 @@ pub fn deck(p: &Rc<Practice>) -> Panel {
         } else {
             more.remove_css_class("selected")
         }
-    });
+    };
+    if listening {
+        resize(i32::MAX)
+    } else {
+        on_width(p, &deck, resize)
+    }
     deck
 }
 
